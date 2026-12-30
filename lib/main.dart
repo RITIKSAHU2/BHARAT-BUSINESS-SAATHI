@@ -35,6 +35,30 @@ class BusinessDatabase {
       },
     );
   }
+
+  Future<int> addCustomer(String name, String phone) async {
+    return _database!.insert('customers', {'name': name.trim(), 'phone': phone.trim(), 'balance': 0});
+  }
+
+  Future<List<Map<String, Object?>>> getCustomers() async {
+    return _database!.query('customers', orderBy: 'name COLLATE NOCASE ASC');
+  }
+
+  Future<int> addTransaction(String title, double amount, String kind) async {
+    return _database!.insert('transactions', {
+      'title': title.trim(),
+      'amount': amount,
+      'kind': kind,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<List<Map<String, Object?>>> getTransactions({String? kind}) async {
+    if (kind == null) {
+      return _database!.query('transactions', orderBy: 'created_at DESC');
+    }
+    return _database!.query('transactions', where: 'kind = ?', whereArgs: [kind], orderBy: 'created_at DESC');
+  }
 }
 
 class BharatBusinessSaathiApp extends StatefulWidget {
@@ -249,6 +273,183 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
+
+class CustomerManagerScreen extends StatefulWidget {
+  final bool hindi;
+  const CustomerManagerScreen({super.key, required this.hindi});
+  @override
+  State<CustomerManagerScreen> createState() => _CustomerManagerScreenState();
+}
+
+class _CustomerManagerScreenState extends State<CustomerManagerScreen> {
+  late Future<List<Map<String, Object?>>> customers;
+  @override
+  void initState() {
+    super.initState();
+    customers = BusinessDatabase.instance.getCustomers();
+  }
+
+  void reload() => setState(() => customers = BusinessDatabase.instance.getCustomers());
+
+  Future<void> addCustomer() async {
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final hi = widget.hindi;
+    final saved = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: Text(hi ? 'नया ग्राहक जोड़ें' : 'Add customer'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: InputDecoration(labelText: hi ? 'ग्राहक का नाम' : 'Customer name')),
+        TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: hi ? 'मोबाइल नंबर (वैकल्पिक)' : 'Mobile number (optional)')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () {
+          if (name.text.trim().isEmpty) return;
+          Navigator.pop(dialogContext, true);
+        }, child: Text(hi ? 'सेव करें' : 'Save')),
+      ],
+    ));
+    if (saved == true && name.text.trim().isNotEmpty) {
+      await BusinessDatabase.instance.addCustomer(name.text, phone.text);
+      reload();
+    }
+    name.dispose();
+    phone.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(
+      body: FutureBuilder<List<Map<String, Object?>>>(
+        future: customers,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError) return Center(child: Text(hi ? 'ग्राहक लोड नहीं हुए: \${snapshot.error}' : 'Could not load customers: \${snapshot.error}'));
+          final rows = snapshot.data ?? [];
+          return Column(children: [
+            Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Row(children: [
+              Expanded(child: Text(hi ? 'कुल ग्राहक: \${rows.length}' : 'Total customers: \${rows.length}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+              FilledButton.icon(onPressed: addCustomer, icon: const Icon(Icons.person_add_alt_1), label: Text(hi ? 'जोड़ें' : 'Add')),
+            ])),
+            Expanded(child: rows.isEmpty
+              ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.people_outline, size: 54, color: Color(0xFF8AA0B8)),
+                  const SizedBox(height: 10),
+                  Text(hi ? 'अभी कोई ग्राहक नहीं है' : 'No customers yet'),
+                  const SizedBox(height: 4),
+                  Text(hi ? 'पहला ग्राहक जोड़ने के लिए ऊपर बटन दबाएँ।' : 'Tap Add to create your first customer.', style: const TextStyle(color: Color(0xFF718096))),
+                ]))
+              : ListView.builder(padding: const EdgeInsets.all(12), itemCount: rows.length, itemBuilder: (context, index) {
+                  final row = rows[index];
+                  return Card(child: ListTile(
+                    leading: CircleAvatar(child: Text((row['name'] as String).trim().isEmpty ? '?' : (row['name'] as String).trim()[0].toUpperCase())),
+                    title: Text(row['name'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text((row['phone'] as String?)?.isNotEmpty == true ? row['phone'] as String : (hi ? 'मोबाइल नंबर नहीं जोड़ा' : 'No mobile number')),
+                    trailing: Text('₹\${(row['balance'] as num?)?.toStringAsFixed(0) ?? '0'}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1769C2))),
+                  ));
+                })),
+          ]);
+        },
+      ),
+      floatingActionButton: FloatingActionButton.extended(onPressed: addCustomer, icon: const Icon(Icons.add), label: Text(hi ? 'नया ग्राहक' : 'Add customer')),
+    );
+  }
+}
+
+class TransactionManagerScreen extends StatefulWidget {
+  final bool hindi;
+  final String mode;
+  const TransactionManagerScreen({super.key, required this.hindi, required this.mode});
+  @override
+  State<TransactionManagerScreen> createState() => _TransactionManagerScreenState();
+}
+
+class _TransactionManagerScreenState extends State<TransactionManagerScreen> {
+  late Future<List<Map<String, Object?>>> entries;
+  @override
+  void initState() {
+    super.initState();
+    entries = BusinessDatabase.instance.getTransactions(kind: widget.mode == 'sale' ? 'sale' : null);
+  }
+
+  void reload() => setState(() => entries = BusinessDatabase.instance.getTransactions(kind: widget.mode == 'sale' ? 'sale' : null));
+
+  Future<void> addEntry(String kind) async {
+    final title = TextEditingController();
+    final amount = TextEditingController();
+    final hi = widget.hindi;
+    final saved = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: Text(kind == 'sale' ? (hi ? 'नई बिक्री जोड़ें' : 'Add sale') : kind == 'payment_in' ? (hi ? 'पैसे प्राप्त हुए' : 'Money received') : (hi ? 'पेमेंट किया' : 'Payment made')),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: title, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: hi ? 'विवरण' : 'Description')),
+        TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'रकम (₹)' : 'Amount (₹)')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () {
+          if (title.text.trim().isEmpty || (double.tryParse(amount.text.trim()) ?? 0) <= 0) return;
+          Navigator.pop(dialogContext, true);
+        }, child: Text(hi ? 'सेव करें' : 'Save')),
+      ],
+    ));
+    final value = double.tryParse(amount.text.trim()) ?? 0;
+    if (saved == true && value > 0 && title.text.trim().isNotEmpty) {
+      await BusinessDatabase.instance.addTransaction(title.text, value, kind);
+      reload();
+    }
+    title.dispose();
+    amount.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    final saleMode = widget.mode == 'sale';
+    return Scaffold(
+      body: FutureBuilder<List<Map<String, Object?>>>(
+        future: entries,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError) return Center(child: Text(hi ? 'रिकॉर्ड लोड नहीं हुए: \${snapshot.error}' : 'Could not load records: \${snapshot.error}'));
+          final rows = snapshot.data ?? [];
+          final total = rows.fold<double>(0, (sum, row) => sum + ((row['amount'] as num?)?.toDouble() ?? 0));
+          return Column(children: [
+            Card(margin: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
+              Icon(saleMode ? Icons.point_of_sale : Icons.account_balance_wallet_outlined, size: 34, color: const Color(0xFF1769C2)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(saleMode ? (hi ? 'कुल बिक्री एंट्री' : 'Recorded sales') : (hi ? 'कुल पेमेंट एंट्री' : 'Payment entries'), style: const TextStyle(color: Color(0xFF718096))),
+                Text('₹\${total.toStringAsFixed(2)}', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
+              ])),
+            ]))),
+            if (!saleMode) Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), child: Row(children: [
+              Expanded(child: OutlinedButton.icon(onPressed: () => addEntry('payment_in'), icon: const Icon(Icons.call_received), label: Text(hi ? 'पैसे मिले' : 'Received'))),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton.icon(onPressed: () => addEntry('payment_out'), icon: const Icon(Icons.call_made), label: Text(hi ? 'पेमेंट किया' : 'Paid'))),
+            ])),
+            Expanded(child: rows.isEmpty
+              ? Center(child: Text(saleMode ? (hi ? 'अभी बिक्री की एंट्री नहीं है।' : 'No sales recorded yet.') : (hi ? 'अभी पेमेंट की एंट्री नहीं है।' : 'No payments recorded yet.')))
+              : ListView.builder(padding: const EdgeInsets.all(12), itemCount: rows.length, itemBuilder: (context, index) {
+                  final row = rows[index];
+                  final kind = row['kind'] as String;
+                  final amount = (row['amount'] as num).toDouble();
+                  final outgoing = kind == 'payment_out';
+                  return Card(child: ListTile(
+                    leading: CircleAvatar(child: Icon(kind == 'sale' ? Icons.shopping_cart : outgoing ? Icons.call_made : Icons.call_received)),
+                    title: Text(row['title'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text((row['created_at'] as String).replaceFirst('T', ' ').split('.').first),
+                    trailing: Text('\${outgoing ? '−' : '+'}₹\${amount.toStringAsFixed(2)}', style: TextStyle(fontWeight: FontWeight.bold, color: outgoing ? Colors.red : Colors.green)),
+                  ));
+                })),
+          ]);
+        },
+      ),
+      floatingActionButton: saleMode ? FloatingActionButton.extended(onPressed: () => addEntry('sale'), icon: const Icon(Icons.add), label: Text(hi ? 'बिक्री जोड़ें' : 'Add sale')) : null,
+    );
+  }
+}
+
 class DashboardScreen extends StatefulWidget {
   final bool hindi;
   const DashboardScreen({super.key, required this.hindi});
@@ -266,10 +467,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final labels = hi ? ['होम', 'बिक्री', 'पेमेंट', 'स्टॉक', 'ग्राहक'] : ['Home', 'Sales', 'Payments', 'Stock', 'Customers'];
     final pages = [
       _home(hi),
-      _module(hi ? 'बिक्री' : 'Sales', hi ? 'बिक्री और बिलिंग का रिकॉर्ड यहाँ मैनेज होगा।' : 'Manage sales and billing records here.', Icons.point_of_sale_rounded),
-      _module(hi ? 'पेमेंट' : 'Payments', hi ? 'लेने और देने वाले पेमेंट यहाँ दिखेंगे।' : 'Track incoming and outgoing payments here.', Icons.account_balance_wallet_outlined),
+      TransactionManagerScreen(hindi: hi, mode: 'sale'),
+      TransactionManagerScreen(hindi: hi, mode: 'payment'),
       _module(hi ? 'स्टॉक' : 'Stock', hi ? 'प्रोडक्ट, मात्रा और कम स्टॉक यहाँ मैनेज होगा।' : 'Manage products, quantities and low stock here.', Icons.inventory_2_outlined),
-      _module(hi ? 'ग्राहक' : 'Customers', hi ? 'ग्राहकों की जानकारी और बकाया यहाँ मैनेज होगा।' : 'Manage customer details and balances here.', Icons.people_outline),
+      CustomerManagerScreen(hindi: hi),
     ];
     return Scaffold(
       appBar: AppBar(
