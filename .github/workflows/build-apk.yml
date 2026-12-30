@@ -35,4 +35,4 @@ jobs:
           name: BHARAT-BUSINESS-SAATHI-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
