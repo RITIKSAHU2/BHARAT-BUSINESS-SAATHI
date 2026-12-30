@@ -325,11 +325,11 @@ class _CustomerManagerScreenState extends State<CustomerManagerScreen> {
         future: customers,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError) return Center(child: Text(hi ? 'ग्राहक लोड नहीं हुए: \${snapshot.error}' : 'Could not load customers: \${snapshot.error}'));
+          if (snapshot.hasError) return Center(child: Text(hi ? 'ग्राहक लोड नहीं हुए: ${snapshot.error}' : 'Could not load customers: ${snapshot.error}'));
           final rows = snapshot.data ?? [];
           return Column(children: [
             Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Row(children: [
-              Expanded(child: Text(hi ? 'कुल ग्राहक: \${rows.length}' : 'Total customers: \${rows.length}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+              Expanded(child: Text(hi ? 'कुल ग्राहक: ${rows.length}' : 'Total customers: ${rows.length}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
               FilledButton.icon(onPressed: addCustomer, icon: const Icon(Icons.person_add_alt_1), label: Text(hi ? 'जोड़ें' : 'Add')),
             ])),
             Expanded(child: rows.isEmpty
@@ -346,7 +346,7 @@ class _CustomerManagerScreenState extends State<CustomerManagerScreen> {
                     leading: CircleAvatar(child: Text((row['name'] as String).trim().isEmpty ? '?' : (row['name'] as String).trim()[0].toUpperCase())),
                     title: Text(row['name'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text((row['phone'] as String?)?.isNotEmpty == true ? row['phone'] as String : (hi ? 'मोबाइल नंबर नहीं जोड़ा' : 'No mobile number')),
-                    trailing: Text('₹\${(row['balance'] as num?)?.toStringAsFixed(0) ?? '0'}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1769C2))),
+                    trailing: Text('₹${(row['balance'] as num?)?.toStringAsFixed(0) ?? '0'}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1769C2))),
                   ));
                 })),
           ]);
@@ -411,7 +411,7 @@ class _TransactionManagerScreenState extends State<TransactionManagerScreen> {
         future: entries,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError) return Center(child: Text(hi ? 'रिकॉर्ड लोड नहीं हुए: \${snapshot.error}' : 'Could not load records: \${snapshot.error}'));
+          if (snapshot.hasError) return Center(child: Text(hi ? 'रिकॉर्ड लोड नहीं हुए: ${snapshot.error}' : 'Could not load records: ${snapshot.error}'));
           final rows = snapshot.data ?? [];
           final total = rows.fold<double>(0, (sum, row) => sum + ((row['amount'] as num?)?.toDouble() ?? 0));
           return Column(children: [
@@ -420,7 +420,7 @@ class _TransactionManagerScreenState extends State<TransactionManagerScreen> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(saleMode ? (hi ? 'कुल बिक्री एंट्री' : 'Recorded sales') : (hi ? 'कुल पेमेंट एंट्री' : 'Payment entries'), style: const TextStyle(color: Color(0xFF718096))),
-                Text('₹\${total.toStringAsFixed(2)}', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
+                Text('₹${total.toStringAsFixed(2)}', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
               ])),
             ]))),
             if (!saleMode) Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), child: Row(children: [
@@ -439,7 +439,7 @@ class _TransactionManagerScreenState extends State<TransactionManagerScreen> {
                     leading: CircleAvatar(child: Icon(kind == 'sale' ? Icons.shopping_cart : outgoing ? Icons.call_made : Icons.call_received)),
                     title: Text(row['title'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text((row['created_at'] as String).replaceFirst('T', ' ').split('.').first),
-                    trailing: Text('\${outgoing ? '−' : '+'}₹\${amount.toStringAsFixed(2)}', style: TextStyle(fontWeight: FontWeight.bold, color: outgoing ? Colors.red : Colors.green)),
+                    trailing: Text('${outgoing ? '−' : '+'}₹${amount.toStringAsFixed(2)}', style: TextStyle(fontWeight: FontWeight.bold, color: outgoing ? Colors.red : Colors.green)),
                   ));
                 })),
           ]);
