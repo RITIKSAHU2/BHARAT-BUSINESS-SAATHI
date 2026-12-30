@@ -11,11 +11,10 @@ Future<void> main() async {
 class BusinessDatabase {
   BusinessDatabase._();
   static final instance = BusinessDatabase._();
-  Database? _db;
 
   Future<void> open() async {
     final root = await getDatabasesPath();
-    _db = await openDatabase(
+    await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
       version: 1,
       onCreate: (db, version) async {
@@ -153,14 +152,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final titles = hi ? ['डैशबोर्ड', 'ग्राहक', 'खाता', 'स्टॉक'] : ['Dashboard', 'Customers', 'Khata', 'Stock'];
     return Scaffold(
       appBar: AppBar(
-        title: Text('Bharat Business Saathi', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        title: const Text('Bharat Business Saathi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         actions: [TextButton(onPressed: () => widget.onLanguageChanged(!hi), child: Text(hi ? 'EN' : 'हिंदी', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))],
       ),
       body: IndexedStack(index: tab, children: [
         _home(hi),
         _placeholder(hi ? 'ग्राहक' : 'Customers', hi ? 'आपके ग्राहक यहाँ दिखेंगे।' : 'Your customers will appear here.'),
-        _placeholder(hi ? 'डिजिटल खाता' : 'Digital Khata', hi ? 'लेन-देन का रिकॉर्ड यहाँ रखें।' : 'Track business transactions here.'),
-        _placeholder(hi ? 'इन्वेंटरी' : 'Inventory', hi ? 'अपने सामान और स्टॉक को मैनेज करें।' : 'Manage products and stock here.'),
+        _placeholder(hi ? 'खाता' : 'Khata', hi ? 'लेन-देन का रिकॉर्ड यहाँ रखें।' : 'Track business transactions here.'),
+        _placeholder(hi ? 'स्टॉक' : 'Stock', hi ? 'अपने सामान और स्टॉक को मैनेज करें।' : 'Manage products and stock here.'),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
@@ -209,7 +208,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         const Icon(Icons.cloud_off_outlined, color: Color(0xFF16A36A), size: 28),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(hi ? 'Offline First' : 'Offline First', style: const TextStyle(fontWeight: FontWeight.bold)),
+          const Text('Offline First', style: TextStyle(fontWeight: FontWeight.bold)),
           Text(hi ? 'आपका डेटा फोन में सुरक्षित रखने की नींव तैयार है।' : 'Local database foundation is ready on this device.', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
         ])),
       ]))),
