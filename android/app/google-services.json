@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "888049999286",
+    "project_id": "bharat-business-saathi",
+    "storage_bucket": "bharat-business-saathi.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:888049999286:android:1581c3f1c83011cfdab517",
+        "android_client_info": {
+          "package_name": "in.ritikappstudio.bharat_business_saathi"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAtPPuI1-4zFpm_rg6VujrXAJmkPWJyIts"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
