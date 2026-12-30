@@ -565,10 +565,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
   );
 
   Widget _action(String label, IconData icon, VoidCallback onTap) => Card(
-    child: InkWell(borderRadius: BorderRadius.circular(18), onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Row(children: [
-      Icon(icon, color: blue), const SizedBox(width: 8),
-      Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12))),
-    ]))),
+    clipBehavior: Clip.antiAlias,
+    elevation: 1.5,
+    shadowColor: blue.withOpacity(.10),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: blue.withOpacity(.08))),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(children: [
+          Container(
+            width: 40, height: 40,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [Color(0xFFEAF3FF), Color(0xFFDCEBFF)]),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(icon, color: blue, size: 21),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFF183452)))),
+          Icon(Icons.arrow_forward_ios_rounded, size: 13, color: blue.withOpacity(.65)),
+        ]),
+      ),
+    ),
   );
 
   Widget _module(String title, String subtitle, IconData icon) => Center(
@@ -584,17 +604,70 @@ class _DashboardScreenState extends State<DashboardScreen> {
   );
 
   void _showMore(bool hi) {
-    final items = hi
-        ? ['खरीदारी', 'सप्लायर', 'बिलिंग', 'रिपोर्ट', 'कर्मचारी', 'सैलरी', 'GST और टैक्स', 'AI Assistant', 'सेटिंग्स']
-        : ['Purchases', 'Suppliers', 'Billing', 'Reports', 'Employees', 'Salary', 'GST & Tax', 'AI Assistant', 'Settings'];
-    showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (context) => SafeArea(child: ListView(
-      shrinkWrap: true,
-      children: [
-        Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 10), child: Text(hi ? 'More सुविधाएँ' : 'More features', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold))),
-        for (final item in items)
-          ListTile(leading: Icon(Icons.arrow_outward, color: blue), title: Text(item), onTap: () { Navigator.pop(context); _notice('$item — ' + (hi ? 'अगले चरण में जोड़ा जाएगा।' : 'planned for a later phase.')); }),
-      ],
-    )));
+    final items = <(String, String, IconData, Color)>[
+      (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
+      (hi ? 'सप्लायर' : 'Suppliers', hi ? 'सप्लायर और पेमेंट' : 'Suppliers and payments', Icons.local_shipping_outlined, const Color(0xFF16865A)),
+      (hi ? 'बिलिंग' : 'Billing', hi ? 'बिल और इनवॉइस' : 'Bills and invoices', Icons.receipt_long_outlined, const Color(0xFFC66A16)),
+      (hi ? 'रिपोर्ट' : 'Reports', hi ? 'बिक्री और खर्च का सार' : 'Sales and expense summaries', Icons.analytics_outlined, const Color(0xFF7445C5)),
+      (hi ? 'कर्मचारी' : 'Employees', hi ? 'टीम की जानकारी' : 'Team information', Icons.badge_outlined, const Color(0xFF0F8294)),
+      (hi ? 'सैलरी' : 'Salary', hi ? 'वेतन रिकॉर्ड' : 'Salary records', Icons.payments_outlined, const Color(0xFFB45309)),
+      (hi ? 'GST और टैक्स' : 'GST & Tax', hi ? 'टैक्स से जुड़ी जानकारी' : 'Tax-related information', Icons.account_balance_outlined, const Color(0xFF475569)),
+      (hi ? 'AI Assistant' : 'AI Assistant', hi ? 'बिजनेस के लिए स्मार्ट मदद' : 'Smart help for your business', Icons.auto_awesome, const Color(0xFF7C3AED)),
+      (hi ? 'सेटिंग्स' : 'Settings', hi ? 'ऐप और बिजनेस सेटिंग्स' : 'App and business settings', Icons.settings_outlined, const Color(0xFF2563A6)),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(alignment: Alignment.centerLeft, child: Text(hi ? 'More सुविधाएँ' : 'More features', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF142B4A)))),
+              const SizedBox(height: 5),
+              Align(alignment: Alignment.centerLeft, child: Text(hi ? 'अपने कारोबार के सभी टूल एक जगह देखें' : 'Explore business tools in one place', style: const TextStyle(fontSize: 12, color: Color(0xFF718096)))),
+              const SizedBox(height: 14),
+              Flexible(
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  itemCount: items.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.55),
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    final color = item.$4;
+                    return Card(
+                      margin: EdgeInsets.zero,
+                      elevation: 1,
+                      shadowColor: color.withOpacity(.12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: color.withOpacity(.12))),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          _notice('${item.$1} — ' + (hi ? 'यह सेक्शन अगले अपडेट में काम करेगा।' : 'This section will be enabled in a future update.'));
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Container(width: 38, height: 38, decoration: BoxDecoration(color: color.withOpacity(.10), borderRadius: BorderRadius.circular(12)), child: Icon(item.$3, color: color, size: 21)),
+                            const Spacer(),
+                            Text(item.$1, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF183452))),
+                            const SizedBox(height: 3),
+                            Text(item.$2, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Color(0xFF718096))),
+                          ]),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _notice(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
