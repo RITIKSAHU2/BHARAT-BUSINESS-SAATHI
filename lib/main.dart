@@ -11,16 +11,24 @@ Future<void> main() async {
 class BusinessDatabase {
   BusinessDatabase._();
   static final instance = BusinessDatabase._();
+  Database? _database;
 
   Future<void> open() async {
+    if (_database != null) return;
     final root = await getDatabasesPath();
-    await openDatabase(
+    _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
+        await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
         await db.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0)');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
+        }
       },
     );
   }
@@ -34,21 +42,32 @@ class BharatBusinessSaathiApp extends StatefulWidget {
 
 class _BharatBusinessSaathiAppState extends State<BharatBusinessSaathiApp> {
   bool hindi = true;
-  void setLanguage(bool value) => setState(() => hindi = value);
+  ThemeMode themeMode = ThemeMode.light;
 
   @override
   Widget build(BuildContext context) {
+    const blue = Color(0xFF1769C2);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Bharat Business Saathi',
+      title: 'BHARAT BUSINESS SAATHI',
+      themeMode: themeMode,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF16A36A), brightness: Brightness.light),
-        scaffoldBackgroundColor: const Color(0xFFF5F7FA),
-        appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF142B4A), foregroundColor: Colors.white),
+        colorScheme: ColorScheme.fromSeed(seedColor: blue, brightness: Brightness.light),
+        scaffoldBackgroundColor: const Color(0xFFF5F8FC),
+        appBarTheme: const AppBarTheme(backgroundColor: Colors.white, foregroundColor: Color(0xFF142B4A), elevation: 0),
         cardTheme: CardThemeData(color: Colors.white, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
       ),
-      home: LoginScreen(hindi: hindi, onLanguageChanged: setLanguage),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: blue, brightness: Brightness.dark),
+        cardTheme: CardThemeData(elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+      ),
+      home: LoginScreen(
+        hindi: hindi,
+        onLanguageChanged: (value) => setState(() => hindi = value),
+        onThemeChanged: (value) => setState(() => themeMode = value),
+      ),
     );
   }
 }
@@ -56,7 +75,8 @@ class _BharatBusinessSaathiAppState extends State<BharatBusinessSaathiApp> {
 class LoginScreen extends StatefulWidget {
   final bool hindi;
   final ValueChanged<bool> onLanguageChanged;
-  const LoginScreen({super.key, required this.hindi, required this.onLanguageChanged});
+  final ValueChanged<ThemeMode> onThemeChanged;
+  const LoginScreen({super.key, required this.hindi, required this.onLanguageChanged, required this.onThemeChanged});
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -77,57 +97,58 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 18, 24, 28),
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: SegmentedButton<bool>(
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              SegmentedButton<bool>(
                 segments: const [ButtonSegment(value: true, label: Text('हिंदी')), ButtonSegment(value: false, label: Text('English'))],
                 selected: {hi},
                 onSelectionChanged: (v) => widget.onLanguageChanged(v.first),
               ),
-            ),
+              const SizedBox(width: 8),
+              IconButton(tooltip: hi ? 'डार्क थीम' : 'Dark theme', onPressed: () => widget.onThemeChanged(Theme.of(context).brightness == Brightness.dark ? ThemeMode.light : ThemeMode.dark), icon: const Icon(Icons.dark_mode_outlined)),
+            ]),
+            const SizedBox(height: 26),
+            Center(child: Container(
+              width: 88, height: 88,
+              decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF1769C2), Color(0xFF0D3D78)]), borderRadius: BorderRadius.circular(26)),
+              child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 48),
+            )),
+            const SizedBox(height: 18),
+            Text('BHARAT BUSINESS SAATHI', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900, color: const Color(0xFF1769C2), letterSpacing: .35)),
+            const SizedBox(height: 7),
+            Text(hi ? 'आपके कारोबार का डिजिटल साथी' : 'Your business, better organized', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF64748B), fontSize: 14)),
             const SizedBox(height: 34),
-            Center(
-              child: Container(
-                width: 92, height: 92,
-                decoration: BoxDecoration(color: const Color(0xFF142B4A), borderRadius: BorderRadius.circular(28)),
-                child: const Icon(Icons.storefront_rounded, color: Color(0xFF55D6A0), size: 52),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text('BHARAT BUSINESS SAATHI', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900, color: const Color(0xFF142B4A), letterSpacing: .5)),
-            const SizedBox(height: 8),
-            Text(hi ? 'आपके कारोबार का डिजिटल साथी' : 'Your business, better organized', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF64748B), fontSize: 15)),
-            const SizedBox(height: 38),
-            Text(hi ? 'शुरू करें' : 'Get started', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.bold, color: Color(0xFF142B4A))),
-            const SizedBox(height: 8),
+            Text(hi ? 'शुरू करें' : 'Get started', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 7),
             Text(hi ? 'मोबाइल नंबर या ईमेल से आगे बढ़ें' : 'Continue with your mobile number or email'),
-            const SizedBox(height: 22),
+            const SizedBox(height: 18),
             SegmentedButton<bool>(
               segments: [ButtonSegment(value: false, label: Text(hi ? 'मोबाइल' : 'Mobile'), icon: const Icon(Icons.phone_android)), ButtonSegment(value: true, label: Text(hi ? 'ईमेल' : 'Email'), icon: const Icon(Icons.email_outlined))],
               selected: {useEmail},
               onSelectionChanged: (v) => setState(() => useEmail = v.first),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             TextField(
               controller: input,
               keyboardType: useEmail ? TextInputType.emailAddress : TextInputType.phone,
               decoration: InputDecoration(
                 labelText: useEmail ? 'Email address' : (hi ? 'मोबाइल नंबर' : 'Mobile number'),
                 prefixIcon: Icon(useEmail ? Icons.alternate_email : Icons.phone),
-                filled: true, fillColor: Colors.white,
+                filled: true,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A36A), minimumSize: const Size.fromHeight(54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-              onPressed: () => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: hi, onLanguageChanged: widget.onLanguageChanged))),
-              child: Text(hi ? 'डैशबोर्ड देखें' : 'Open dashboard', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1769C2), minimumSize: const Size.fromHeight(54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: hi))),
+              child: Text(hi ? 'डेमो डैशबोर्ड खोलें' : 'Open demo dashboard', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
             const SizedBox(height: 12),
-            Text(hi ? 'शुरुआती संस्करण: लॉगिन स्क्रीन का डेमो। OTP और ईमेल सत्यापन अगले चरण में जोड़े जाएँगे।' : 'Starter build: login UI preview. OTP and email verification will be connected in a later step.', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF7B8794), fontSize: 12)),
+            Text(hi ? 'यह अभी डेमो प्रवेश है। OTP और ईमेल सत्यापन वास्तविक अकाउंट सिस्टम जुड़ने पर सक्रिय होंगे।' : 'Demo entry only. OTP and email verification will be enabled when the real account system is connected.', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF7B8794), fontSize: 12)),
+            const SizedBox(height: 18),
+            const Center(child: Text('RITIK APP STUDIO', style: TextStyle(color: Color(0xFF8291A5), fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700))),
           ],
         ),
       ),
@@ -137,111 +158,150 @@ class _LoginScreenState extends State<LoginScreen> {
 
 class DashboardScreen extends StatefulWidget {
   final bool hindi;
-  final ValueChanged<bool> onLanguageChanged;
-  const DashboardScreen({super.key, required this.hindi, required this.onLanguageChanged});
+  const DashboardScreen({super.key, required this.hindi});
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
   int tab = 0;
+  final Color blue = const Color(0xFF1769C2);
 
   @override
   Widget build(BuildContext context) {
     final hi = widget.hindi;
-    final titles = hi ? ['डैशबोर्ड', 'ग्राहक', 'खाता', 'स्टॉक'] : ['Dashboard', 'Customers', 'Khata', 'Stock'];
+    final labels = hi ? ['होम', 'बिक्री', 'पेमेंट', 'स्टॉक', 'ग्राहक'] : ['Home', 'Sales', 'Payments', 'Stock', 'Customers'];
+    final pages = [
+      _home(hi),
+      _module(hi ? 'बिक्री' : 'Sales', hi ? 'बिक्री और बिलिंग का रिकॉर्ड यहाँ मैनेज होगा।' : 'Manage sales and billing records here.', Icons.point_of_sale_rounded),
+      _module(hi ? 'पेमेंट' : 'Payments', hi ? 'लेने और देने वाले पेमेंट यहाँ दिखेंगे।' : 'Track incoming and outgoing payments here.', Icons.account_balance_wallet_outlined),
+      _module(hi ? 'स्टॉक' : 'Stock', hi ? 'प्रोडक्ट, मात्रा और कम स्टॉक यहाँ मैनेज होगा।' : 'Manage products, quantities and low stock here.', Icons.inventory_2_outlined),
+      _module(hi ? 'ग्राहक' : 'Customers', hi ? 'ग्राहकों की जानकारी और बकाया यहाँ मैनेज होगा।' : 'Manage customer details and balances here.', Icons.people_outline),
+    ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Bharat Business Saathi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        actions: [TextButton(onPressed: () => widget.onLanguageChanged(!hi), child: Text(hi ? 'EN' : 'हिंदी', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))],
+        title: Text('BHARAT BUSINESS SAATHI', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: blue)),
+        actions: [
+          IconButton(tooltip: hi ? 'खोजें' : 'Search', onPressed: () => _notice(hi ? 'Smart Search अगले चरण में जोड़ा जाएगा।' : 'Smart Search is planned for a later phase.'), icon: const Icon(Icons.search)),
+          IconButton(tooltip: hi ? 'सूचनाएँ' : 'Notifications', onPressed: () => _notice(hi ? 'अभी कोई नई सूचना नहीं है।' : 'No new notifications.'), icon: const Icon(Icons.notifications_none)),
+        ],
       ),
-      body: IndexedStack(index: tab, children: [
-        _home(hi),
-        _placeholder(hi ? 'ग्राहक' : 'Customers', hi ? 'आपके ग्राहक यहाँ दिखेंगे।' : 'Your customers will appear here.'),
-        _placeholder(hi ? 'खाता' : 'Khata', hi ? 'लेन-देन का रिकॉर्ड यहाँ रखें।' : 'Track business transactions here.'),
-        _placeholder(hi ? 'स्टॉक' : 'Stock', hi ? 'अपने सामान और स्टॉक को मैनेज करें।' : 'Manage products and stock here.'),
-      ]),
+      body: IndexedStack(index: tab, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (v) => setState(() => tab = v),
+        onDestinationSelected: (value) => setState(() => tab = value),
         destinations: [
-          NavigationDestination(icon: const Icon(Icons.dashboard_outlined), selectedIcon: const Icon(Icons.dashboard), label: titles[0]),
-          NavigationDestination(icon: const Icon(Icons.people_outline), selectedIcon: const Icon(Icons.people), label: titles[1]),
-          NavigationDestination(icon: const Icon(Icons.menu_book_outlined), selectedIcon: const Icon(Icons.menu_book), label: titles[2]),
-          NavigationDestination(icon: const Icon(Icons.inventory_2_outlined), selectedIcon: const Icon(Icons.inventory_2), label: titles[3]),
+          for (int i = 0; i < 5; i++)
+            NavigationDestination(
+              icon: Icon([Icons.home_outlined, Icons.point_of_sale_outlined, Icons.account_balance_wallet_outlined, Icons.inventory_2_outlined, Icons.people_outline][i]),
+              selectedIcon: Icon([Icons.home_rounded, Icons.point_of_sale_rounded, Icons.account_balance_wallet_rounded, Icons.inventory_2_rounded, Icons.people_rounded][i]),
+              label: labels[i],
+            ),
         ],
       ),
     );
   }
 
   Widget _home(bool hi) => ListView(
-    padding: const EdgeInsets.all(18),
+    padding: const EdgeInsets.all(16),
     children: [
-      Text(hi ? 'नमस्ते! 👋' : 'Welcome back! 👋', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w800, color: Color(0xFF142B4A))),
+      Text(hi ? 'नमस्ते! 👋' : 'Welcome! 👋', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF142B4A))),
       Text(hi ? 'आज के कारोबार का एक नज़र में हाल' : 'Your business at a glance', style: const TextStyle(color: Color(0xFF64748B))),
-      const SizedBox(height: 18),
-      Row(children: [
-        Expanded(child: _metric(hi ? 'आज की बिक्री' : "Today's sales", '₹0', Icons.trending_up, const Color(0xFF16A36A))),
-        const SizedBox(width: 12),
-        Expanded(child: _metric(hi ? 'लेना बाकी' : 'To collect', '₹0', Icons.account_balance_wallet_outlined, const Color(0xFFE49A25))),
-      ]),
-      const SizedBox(height: 12),
-      Row(children: [
-        Expanded(child: _metric(hi ? 'ग्राहक' : 'Customers', '0', Icons.people_outline, const Color(0xFF4778C7))),
-        const SizedBox(width: 12),
-        Expanded(child: _metric(hi ? 'कम स्टॉक' : 'Low stock', '0', Icons.inventory_2_outlined, const Color(0xFF8B63B5))),
-      ]),
-      const SizedBox(height: 24),
-      Text(hi ? 'क्विक एक्शन' : 'Quick actions', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF142B4A))),
-      const SizedBox(height: 12),
-      GridView.count(
-        crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 2.15,
-        children: [
-          _action(hi ? 'नया ग्राहक' : 'Add customer', Icons.person_add_alt_1, () => setState(() => tab = 1)),
-          _action(hi ? 'खाता एंट्री' : 'Khata entry', Icons.post_add, () => setState(() => tab = 2)),
-          _action(hi ? 'बिल बनाएँ' : 'Create bill', Icons.receipt_long, () => _message(hi ? 'बिलिंग अगली रिलीज़ में जोड़ी जाएगी।' : 'Billing is planned for the next release.')),
-          _action(hi ? 'स्टॉक जोड़ें' : 'Add stock', Icons.add_box_outlined, () => setState(() => tab = 3)),
-        ],
-      ),
-      const SizedBox(height: 20),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
-        const Icon(Icons.cloud_off_outlined, color: Color(0xFF16A36A), size: 28),
+      const SizedBox(height: 16),
+      Card(child: Padding(padding: const EdgeInsets.all(15), child: Row(children: [
+        CircleAvatar(backgroundColor: const Color(0xFFE8F1FC), child: Icon(Icons.storefront, color: blue)),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Offline First', style: TextStyle(fontWeight: FontWeight.bold)),
-          Text(hi ? 'आपका डेटा फोन में सुरक्षित रखने की नींव तैयार है।' : 'Local database foundation is ready on this device.', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+          Text(hi ? 'मेरा बिजनेस' : 'My Business', style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(hi ? 'बिजनेस सेटअप पूरा होने पर यहाँ नाम दिखेगा' : 'Your business name will appear after setup', style: const TextStyle(fontSize: 11, color: Color(0xFF718096))),
         ])),
+        Icon(Icons.keyboard_arrow_down, color: blue),
       ]))),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: _metric(hi ? 'आज की बिक्री' : "Today's sales", '₹0', Icons.trending_up, const Color(0xFF1769C2))),
+        const SizedBox(width: 10),
+        Expanded(child: _metric(hi ? 'लेना बाकी' : 'To collect', '₹0', Icons.account_balance_wallet_outlined, const Color(0xFFE49A25))),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _metric(hi ? 'ग्राहक' : 'Customers', '0', Icons.people_outline, const Color(0xFF4778C7))),
+        const SizedBox(width: 10),
+        Expanded(child: _metric(hi ? 'कम स्टॉक' : 'Low stock', '0', Icons.inventory_2_outlined, const Color(0xFF8B63B5))),
+      ]),
+      const SizedBox(height: 20),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(hi ? 'क्विक एक्शन' : 'Quick actions', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF142B4A))),
+        TextButton(onPressed: () => _showMore(hi), child: Text(hi ? 'और देखें' : 'View all')),
+      ]),
+      GridView.count(
+        crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 9, crossAxisSpacing: 9, childAspectRatio: 2.2,
+        children: [
+          _action(hi ? 'नया ग्राहक' : 'Add customer', Icons.person_add_alt_1, () => setState(() => tab = 4)),
+          _action(hi ? 'बिक्री एंट्री' : 'Add sale', Icons.add_shopping_cart, () => setState(() => tab = 1)),
+          _action(hi ? 'पेमेंट एंट्री' : 'Add payment', Icons.payments_outlined, () => setState(() => tab = 2)),
+          _action(hi ? 'स्टॉक देखें' : 'View stock', Icons.inventory_2_outlined, () => setState(() => tab = 3)),
+        ],
+      ),
+      const SizedBox(height: 16),
+      Card(child: ListTile(
+        leading: Icon(Icons.grid_view_rounded, color: blue),
+        title: Text(hi ? 'सभी बिजनेस' : 'All Businesses', style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Text(hi ? 'कई बिजनेस का संयुक्त अवलोकन' : 'Combined overview of your businesses'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _notice(hi ? 'Multi-Business सुविधा आगे जोड़ी जाएगी।' : 'Multi-Business is planned for a later phase.'),
+      )),
+      Card(child: ListTile(
+        leading: Icon(Icons.more_horiz, color: blue),
+        title: Text(hi ? 'More सुविधाएँ' : 'More features', style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Text(hi ? 'रिपोर्ट, सप्लायर, बिलिंग, सेटिंग्स और अन्य' : 'Reports, suppliers, billing, settings and more'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _showMore(hi),
+      )),
     ],
   );
 
   Widget _metric(String label, String value, IconData icon, Color color) => Card(
-    child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    child: Padding(padding: const EdgeInsets.all(13), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Icon(icon, color: color),
-      const SizedBox(height: 10),
-      Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF142B4A))),
+      const SizedBox(height: 8),
+      Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF142B4A))),
       Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
     ])),
   );
 
   Widget _action(String label, IconData icon, VoidCallback onTap) => Card(
-    child: InkWell(borderRadius: BorderRadius.circular(18), onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
-      Icon(icon, color: const Color(0xFF16A36A)), const SizedBox(width: 9),
-      Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+    child: InkWell(borderRadius: BorderRadius.circular(18), onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Row(children: [
+      Icon(icon, color: blue), const SizedBox(width: 8),
+      Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12))),
     ]))),
   );
 
-  Widget _placeholder(String title, String subtitle) => Center(
-    child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.construction_outlined, size: 54, color: Color(0xFF16A36A)),
+  Widget _module(String title, String subtitle, IconData icon) => Center(
+    child: Padding(padding: const EdgeInsets.all(26), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 58, color: blue),
       const SizedBox(height: 14),
-      Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF142B4A))),
+      Text(title, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
-      Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF64748B))),
+      Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF718096))),
       const SizedBox(height: 12),
-      const Text('Coming in the next build', style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
+      const Text('Phase 1 foundation', style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
     ])),
   );
 
-  void _message(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  void _showMore(bool hi) {
+    final items = hi
+        ? ['खरीदारी', 'सप्लायर', 'बिलिंग', 'रिपोर्ट', 'कर्मचारी', 'सैलरी', 'GST और टैक्स', 'AI Assistant', 'सेटिंग्स']
+        : ['Purchases', 'Suppliers', 'Billing', 'Reports', 'Employees', 'Salary', 'GST & Tax', 'AI Assistant', 'Settings'];
+    showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (context) => SafeArea(child: ListView(
+      shrinkWrap: true,
+      children: [
+        Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 10), child: Text(hi ? 'More सुविधाएँ' : 'More features', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold))),
+        for (final item in items)
+          ListTile(leading: Icon(Icons.arrow_outward, color: blue), title: Text(item), onTap: () { Navigator.pop(context); _notice('$item — ' + (hi ? 'अगले चरण में जोड़ा जाएगा।' : 'planned for a later phase.')); }),
+      ],
+    )));
+  }
+
+  void _notice(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }
