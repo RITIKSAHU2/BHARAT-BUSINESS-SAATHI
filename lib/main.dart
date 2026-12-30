@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
   await BusinessDatabase.instance.open();
   runApp(const BharatBusinessSaathiApp());
 }
@@ -83,12 +86,97 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   bool useEmail = false;
+  bool createAccount = true;
+  bool codeSent = false;
+  bool busy = false;
+  String? verificationId;
+  String? errorText;
+  int? resendToken;
   final input = TextEditingController();
+  final password = TextEditingController();
+  final otp = TextEditingController();
 
   @override
   void dispose() {
     input.dispose();
+    password.dispose();
+    otp.dispose();
     super.dispose();
+  }
+
+  Future<void> _emailAction() async {
+    final email = input.text.trim();
+    if (email.isEmpty || password.text.length < 6) {
+      setState(() => errorText = widget.hindi ? 'ईमेल और कम से कम 6 अक्षर का पासवर्ड भरें।' : 'Enter your email and a password of at least 6 characters.');
+      return;
+    }
+    setState(() { busy = true; errorText = null; });
+    try {
+      final credential = createAccount
+          ? await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email, password: password.text)
+          : await FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: password.text);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)));
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() => errorText = e.message ?? e.code);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => errorText = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _sendOtp() async {
+    final raw = input.text.trim();
+    if (raw.isEmpty) {
+      setState(() => errorText = widget.hindi ? 'मोबाइल नंबर भरें।' : 'Enter your mobile number.');
+      return;
+    }
+    final phone = raw.startsWith('+') ? raw : '+91$raw';
+    setState(() { busy = true; errorText = null; });
+    await FirebaseAuth.instance.verifyPhoneNumber(
+      phoneNumber: phone,
+      timeout: const Duration(seconds: 60),
+      forceResendingToken: resendToken,
+      verificationCompleted: (credential) async {
+        try {
+          await FirebaseAuth.instance.signInWithCredential(credential);
+          if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)));
+        } catch (e) {
+          if (mounted) setState(() => errorText = e.toString());
+        }
+      },
+      verificationFailed: (e) {
+        if (mounted) setState(() { busy = false; errorText = e.message ?? e.code; });
+      },
+      codeSent: (id, token) {
+        if (mounted) setState(() { verificationId = id; resendToken = token; codeSent = true; busy = false; });
+      },
+      codeAutoRetrievalTimeout: (id) {
+        verificationId = id;
+        if (mounted) setState(() => busy = false);
+      },
+    );
+  }
+
+  Future<void> _verifyOtp() async {
+    if (verificationId == null || otp.text.trim().length < 6) {
+      setState(() => errorText = widget.hindi ? '6 अंकों का OTP भरें।' : 'Enter the 6-digit OTP.');
+      return;
+    }
+    setState(() { busy = true; errorText = null; });
+    try {
+      final credential = PhoneAuthProvider.credential(verificationId: verificationId!, smsCode: otp.text.trim());
+      await FirebaseAuth.instance.signInWithCredential(credential);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)));
+    } on FirebaseAuthException catch (e) {
+      if (mounted) setState(() => errorText = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
@@ -118,35 +206,40 @@ class _LoginScreenState extends State<LoginScreen> {
             Text('BHARAT BUSINESS SAATHI', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900, color: const Color(0xFF1769C2), letterSpacing: .35)),
             const SizedBox(height: 7),
             Text(hi ? 'आपके कारोबार का डिजिटल साथी' : 'Your business, better organized', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF64748B), fontSize: 14)),
-            const SizedBox(height: 34),
-            Text(hi ? 'शुरू करें' : 'Get started', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 7),
-            Text(hi ? 'मोबाइल नंबर या ईमेल से आगे बढ़ें' : 'Continue with your mobile number or email'),
-            const SizedBox(height: 18),
+            const SizedBox(height: 30),
+            Text(hi ? 'अकाउंट बनाएँ या लॉगिन करें' : 'Create account or sign in', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
             SegmentedButton<bool>(
-              segments: [ButtonSegment(value: false, label: Text(hi ? 'मोबाइल' : 'Mobile'), icon: const Icon(Icons.phone_android)), ButtonSegment(value: true, label: Text(hi ? 'ईमेल' : 'Email'), icon: const Icon(Icons.email_outlined))],
+              segments: [ButtonSegment(value: false, label: Text(hi ? 'मोबाइल OTP' : 'Mobile OTP'), icon: const Icon(Icons.phone_android)), ButtonSegment(value: true, label: Text(hi ? 'ईमेल' : 'Email'), icon: const Icon(Icons.email_outlined))],
               selected: {useEmail},
-              onSelectionChanged: (v) => setState(() => useEmail = v.first),
+              onSelectionChanged: (v) => setState(() { useEmail = v.first; codeSent = false; errorText = null; }),
             ),
             const SizedBox(height: 16),
-            TextField(
-              controller: input,
-              keyboardType: useEmail ? TextInputType.emailAddress : TextInputType.phone,
-              decoration: InputDecoration(
-                labelText: useEmail ? 'Email address' : (hi ? 'मोबाइल नंबर' : 'Mobile number'),
-                prefixIcon: Icon(useEmail ? Icons.alternate_email : Icons.phone),
-                filled: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              ),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1769C2), minimumSize: const Size.fromHeight(54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: hi))),
-              child: Text(hi ? 'डेमो डैशबोर्ड खोलें' : 'Open demo dashboard', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-            const SizedBox(height: 12),
-            Text(hi ? 'यह अभी डेमो प्रवेश है। OTP और ईमेल सत्यापन वास्तविक अकाउंट सिस्टम जुड़ने पर सक्रिय होंगे।' : 'Demo entry only. OTP and email verification will be enabled when the real account system is connected.', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF7B8794), fontSize: 12)),
+            if (useEmail) ...[
+              TextField(controller: input, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: hi ? 'ईमेल पता' : 'Email address', prefixIcon: const Icon(Icons.alternate_email), filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
+              const SizedBox(height: 12),
+              TextField(controller: password, obscureText: true, decoration: InputDecoration(labelText: hi ? 'पासवर्ड (कम से कम 6 अक्षर)' : 'Password (at least 6 characters)', prefixIcon: const Icon(Icons.lock_outline), filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
+              Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => setState(() => createAccount = !createAccount), child: Text(createAccount ? (hi ? 'पहले से अकाउंट है? लॉगिन करें' : 'Already have an account? Sign in') : (hi ? 'नया अकाउंट बनाएँ' : 'Create a new account')))),
+              const SizedBox(height: 8),
+              FilledButton(onPressed: busy ? null : _emailAction, style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1769C2), minimumSize: const Size.fromHeight(54)), child: busy ? const CircularProgressIndicator(color: Colors.white) : Text(createAccount ? (hi ? 'अकाउंट बनाएँ' : 'Create account') : (hi ? 'लॉगिन करें' : 'Sign in'))),
+            ] else ...[
+              TextField(controller: input, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: hi ? 'मोबाइल नंबर (+91 सहित या 10 अंक)' : 'Mobile number (with country code or 10 digits)', prefixIcon: const Icon(Icons.phone), filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
+              if (codeSent) ...[
+                const SizedBox(height: 12),
+                TextField(controller: otp, keyboardType: TextInputType.number, maxLength: 6, decoration: InputDecoration(labelText: hi ? 'SMS से मिला OTP' : 'OTP from SMS', prefixIcon: const Icon(Icons.password), filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
+                FilledButton(onPressed: busy ? null : _verifyOtp, style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1769C2), minimumSize: const Size.fromHeight(54)), child: busy ? const CircularProgressIndicator(color: Colors.white) : Text(hi ? 'OTP सत्यापित करें' : 'Verify OTP')),
+                TextButton(onPressed: busy ? null : _sendOtp, child: Text(hi ? 'OTP दोबारा भेजें' : 'Resend OTP')),
+              ] else ...[
+                const SizedBox(height: 16),
+                FilledButton(onPressed: busy ? null : _sendOtp, style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1769C2), minimumSize: const Size.fromHeight(54)), child: busy ? const CircularProgressIndicator(color: Colors.white) : Text(hi ? 'OTP भेजें' : 'Send OTP')),
+              ],
+            ],
+            if (errorText != null) ...[
+              const SizedBox(height: 12),
+              Text(errorText!, style: const TextStyle(color: Colors.red), textAlign: TextAlign.center),
+            ],
+            const SizedBox(height: 18),
+            Text(hi ? 'सुरक्षित लॉगिन Firebase Authentication से होगा।' : 'Secure sign-in is powered by Firebase Authentication.', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF7B8794), fontSize: 12)),
             const SizedBox(height: 18),
             const Center(child: Text('RITIK APP STUDIO', style: TextStyle(color: Color(0xFF8291A5), fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700))),
           ],
