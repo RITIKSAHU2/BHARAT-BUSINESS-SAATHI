@@ -3593,7 +3593,7 @@ void _showMore(bool hi) {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: color.withOpacity(.12))),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(18),
-                        onTap: () {
+                        onTap: () async {
                           Navigator.pop(sheetContext);
                           final name = item.$1;
                           if (name == (hi ? 'पेमेंट बाकी' : 'Payments Due')) {
