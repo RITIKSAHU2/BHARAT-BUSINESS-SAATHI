@@ -4,22 +4,22 @@ import shutil
 root = Path("android/app/src/main")
 res = root / "res"
 assets = Path("assets/branding")
-icon_source = assets / "bbs_app_icon.png"
-splash_source = assets / "bbs_splash_screen.png"
+icon_source = assets / "bbs_app_icon.jpg"
+splash_source = assets / "bbs_splash_screen.jpg"
 if not icon_source.is_file() or not splash_source.is_file():
     raise SystemExit("Approved branding images are missing from assets/branding")
 
 # Keep the supplied app icon artwork intact; Android applies the launcher mask.
 (res / "drawable-nodpi").mkdir(parents=True, exist_ok=True)
-shutil.copy2(icon_source, res / "drawable-nodpi" / "bbs_app_icon.png")
-shutil.copy2(splash_source, res / "drawable-nodpi" / "bbs_splash_screen.png")
+shutil.copy2(icon_source, res / "drawable-nodpi" / "bbs_app_icon.jpg")
+shutil.copy2(splash_source, res / "drawable-nodpi" / "bbs_splash_screen.jpg")
 
 # Legacy launcher icon densities.
 for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
     target = res / f"mipmap-{density}"
     target.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(icon_source, target / "ic_launcher.png")
-    shutil.copy2(icon_source, target / "ic_launcher_round.png")
+    shutil.copy2(icon_source, target / "ic_launcher.jpg")
+    shutil.copy2(icon_source, target / "ic_launcher_round.jpg")
 
 (res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
 (res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
