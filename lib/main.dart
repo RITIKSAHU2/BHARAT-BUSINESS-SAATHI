@@ -1584,7 +1584,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final due = invoices.fold<double>(0, (sum, r) {
         final amount = (r['amount'] as num?)?.toDouble() ?? 0;
         final paid = (r['paid'] as num?)?.toDouble() ?? 0;
-        return sum + (amount - paid).clamp(0, double.infinity);
+        return sum + (amount - paid).clamp(0, double.infinity).toDouble();
       });
       final lowProducts = products.where((r) => ((r['quantity'] as num?)?.toInt() ?? 0) <= 5).toList();
       final money = (double value) => '₹${value.toStringAsFixed(0)}';
