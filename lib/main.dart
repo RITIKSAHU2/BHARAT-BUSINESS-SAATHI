@@ -1609,7 +1609,7 @@ class ExpenseCategorySummaryScreen extends StatelessWidget {
         if(sorted.isEmpty)return Center(child:Text(hi?'अभी खर्च रिकॉर्ड नहीं हैं':'No expenses recorded yet'));
         return ListView(padding:const EdgeInsets.all(12),children:[
           Card(child:ListTile(title:Text(hi?'कुल दर्ज खर्च':'Total recorded expenses'),trailing:Text('₹${grand.toStringAsFixed(2)}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)))),
-          ...sorted.map((e){final pct=grand<=0?0:e.value/grand;return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text(e.key,style:const TextStyle(fontWeight:FontWeight.w800))),Text('₹${e.value.toStringAsFixed(2)}')]),const SizedBox(height:8),LinearProgressIndicator(value:pct),const SizedBox(height:4),Text('${(pct*100).toStringAsFixed(1)}% • ${rows.where((r)=>(r['category'] as String? ?? '').trim()==e.key).length} ${hi?'रिकॉर्ड':'records'}',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))])));}),
+          ...sorted.map((e){final pct=grand<=0?0.0:e.value/grand;return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text(e.key,style:const TextStyle(fontWeight:FontWeight.w800))),Text('₹${e.value.toStringAsFixed(2)}')]),const SizedBox(height:8),LinearProgressIndicator(value:pct),const SizedBox(height:4),Text('${(pct*100).toStringAsFixed(1)}% • ${rows.where((r)=>(r['category'] as String? ?? '').trim()==e.key).length} ${hi?'रिकॉर्ड':'records'}',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))])));}),
         ]);
       }),
     );
