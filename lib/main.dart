@@ -237,6 +237,96 @@ class BusinessDatabase {
 }
 
 
+
+class StockValuationScreen extends StatelessWidget {
+  final bool hindi;
+  const StockValuationScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(hindi ? 'स्टॉक वैल्यूएशन' : 'Stock Valuation')),
+    body: FutureBuilder<List<Map<String, Object?>>>(
+      future: BusinessDatabase.instance.getProducts(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError || !snap.hasData) return Center(child: Text(hindi ? 'स्टॉक डेटा लोड नहीं हुआ।' : 'Could not load stock data.'));
+        final rows = snap.data!;
+        final total = rows.fold<double>(0, (sum, r) => sum + (((r['quantity'] as num?)?.toDouble() ?? 0) * ((r['price'] as num?)?.toDouble() ?? 0)));
+        final units = rows.fold<int>(0, (sum, r) => sum + ((r['quantity'] as num?)?.toInt() ?? 0));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Card(child: ListTile(leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF1769C2)), title: Text(hindi ? 'कुल अनुमानित स्टॉक वैल्यू' : 'Estimated stock value'), subtitle: Text(hindi ? 'मौजूदा मात्रा × सेव की गई प्रति यूनिट कीमत' : 'Current quantity × saved unit price'), trailing: Text('₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w900)))),
+          const SizedBox(height: 8),
+          Row(children: [Expanded(child: Card(child: ListTile(title: Text('${rows.length}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)), subtitle: Text(hindi ? 'प्रोडक्ट' : 'Products')))), Expanded(child: Card(child: ListTile(title: Text('$units', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)), subtitle: Text(hindi ? 'कुल यूनिट' : 'Total units'))))]),
+          const SizedBox(height: 8),
+          ...rows.map((r) { final q=(r['quantity'] as num?)?.toInt() ?? 0; final p=(r['price'] as num?)?.toDouble() ?? 0; return Card(child: ListTile(title: Text(r['name']?.toString() ?? ''), subtitle: Text('${hindi ? 'मात्रा' : 'Qty'}: $q  •  ${hindi ? 'कीमत' : 'Price'}: ₹${p.toStringAsFixed(2)}'), trailing: Text('₹${(q*p).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold)))); }),
+          if (rows.isEmpty) Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(hindi ? 'अभी कोई प्रोडक्ट दर्ज नहीं है।' : 'No products added yet.'))),
+          Padding(padding: const EdgeInsets.all(8), child: Text(hindi ? 'नोट: यह अनुमान सेव की गई कीमत पर आधारित है; वास्तविक बाजार मूल्य या लाभ नहीं।' : 'Note: This estimate uses saved unit prices; it is not market value or profit.', style: const TextStyle(fontSize: 11, color: Colors.grey))),
+        ]);
+      },
+    ),
+  );
+}
+
+class SalesTrendScreen extends StatelessWidget {
+  final bool hindi;
+  const SalesTrendScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(hindi ? '7 दिन की बिक्री ट्रेंड' : '7-Day Sales Trend')),
+    body: FutureBuilder<List<Map<String, Object?>>>(
+      future: BusinessDatabase.instance.getInvoices(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError || !snap.hasData) return Center(child: Text(hindi ? 'बिक्री डेटा लोड नहीं हुआ।' : 'Could not load sales data.'));
+        final now=DateTime.now(); final start=DateTime(now.year,now.month,now.day).subtract(const Duration(days:6));
+        final days=List<DateTime>.generate(7,(i)=>start.add(Duration(days:i)));
+        final values=days.map((d) { final total=snap.data!.where((r) { final dt=DateTime.tryParse(r['created_at']?.toString() ?? ''); return dt!=null && dt.year==d.year && dt.month==d.month && dt.day==d.day; }).fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble() ?? 0)); return MapEntry(d,total); }).toList();
+        final maxValue=values.fold<double>(0,(v,e)=>e.value>v?e.value:v);
+        final total=values.fold<double>(0,(v,e)=>v+e.value);
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Card(child: ListTile(title: Text(hindi ? 'पिछले 7 दिनों के इनवॉइस' : 'Invoices in the last 7 days'), subtitle: Text(hindi ? 'दर्ज इनवॉइस राशि का कुल' : 'Total recorded invoice amount'), trailing: Text('₹${total.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w900)))),
+          const SizedBox(height: 10),
+          ...values.map((e) { final ratio=maxValue<=0?0.0:e.value/maxValue; return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [Expanded(child: Text('${e.key.day.toString().padLeft(2,'0')}/${e.key.month.toString().padLeft(2,'0')}/${e.key.year}')), Text('₹${e.value.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold))]),
+            const SizedBox(height: 8), LinearProgressIndicator(value: ratio, minHeight: 8),
+          ]))); }),
+          Padding(padding: const EdgeInsets.all(8), child: Text(hindi ? 'नोट: यह इनवॉइस की दर्ज राशि है, जरूरी नहीं कि पूरी रकम प्राप्त हो चुकी हो।' : 'Note: These are billed invoice amounts, not necessarily payments received.', style: const TextStyle(fontSize: 11,color: Colors.grey))),
+        ]);
+      },
+    ),
+  );
+}
+
+class BusinessDataCheckScreen extends StatelessWidget {
+  final bool hindi;
+  const BusinessDataCheckScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(hindi ? 'बिजनेस डेटा चेक' : 'Business Data Check')),
+    body: FutureBuilder<List<dynamic>>(
+      future: Future.wait([BusinessDatabase.instance.getCustomers(),BusinessDatabase.instance.getProducts(),BusinessDatabase.instance.getSuppliers(),BusinessDatabase.instance.getInvoices()]),
+      builder: (context,snap) {
+        if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ।':'Could not load records.'));
+        final customers=snap.data![0] as List<Map<String,Object?>>; final products=snap.data![1] as List<Map<String,Object?>>; final suppliers=snap.data![2] as List<Map<String,Object?>>; final invoices=snap.data![3] as List<Map<String,Object?>>;
+        final noCustomerPhone=customers.where((r)=>(r['phone']?.toString().trim()??'').isEmpty).length;
+        final noSupplierPhone=suppliers.where((r)=>(r['phone']?.toString().trim()??'').isEmpty).length;
+        final zeroPrice=products.where((r)=>((r['price'] as num?)?.toDouble()??0)<=0).length;
+        final noInvoiceCustomer=invoices.where((r)=>(r['customer']?.toString().trim()??'').isEmpty).length;
+        Widget item(String title,int count,String desc,IconData icon)=>Card(child:ListTile(leading:Icon(icon,color:count>0?const Color(0xFFD18A18):const Color(0xFF16865A)),title:Text(title),subtitle:Text(desc),trailing:Text('$count',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))));
+        return ListView(padding:const EdgeInsets.all(16),children:[
+          Text(hindi?'रिकॉर्ड की गुणवत्ता बेहतर रखें':'Keep your business records complete',style:const TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
+          const SizedBox(height:10),
+          item(hindi?'ग्राहक मोबाइल नंबर खाली':'Customers missing phone',noCustomerPhone,hindi?'मोबाइल नंबर जोड़ने से संपर्क आसान होगा':'Add phone numbers where available',Icons.people_outline),
+          item(hindi?'सप्लायर मोबाइल नंबर खाली':'Suppliers missing phone',noSupplierPhone,hindi?'सप्लायर संपर्क जानकारी पूरी करें':'Complete supplier contact details',Icons.local_shipping_outlined),
+          item(hindi?'प्रोडक्ट कीमत शून्य या खाली':'Products with zero price',zeroPrice,hindi?'सही यूनिट कीमत सेव करें':'Enter the correct unit price',Icons.inventory_2_outlined),
+          item(hindi?'इनवॉइस में ग्राहक नाम खाली':'Invoices missing customer',noInvoiceCustomer,hindi?'इनवॉइस में ग्राहक का नाम जाँचें':'Review customer names on invoices',Icons.receipt_long_outlined),
+          Padding(padding:const EdgeInsets.all(8),child:Text(hindi?'यह केवल खाली या शून्य फ़ील्ड दिखाता है; रिकॉर्ड अपने आप नहीं बदलता।':'This only flags blank or zero fields; it does not modify any records.',style:const TextStyle(fontSize:11,color:Colors.grey))),
+        ]);
+      },
+    ),
+  );
+}
+
 class BusinessBackupScreen extends StatefulWidget {
   final bool hindi;
   const BusinessBackupScreen({super.key,required this.hindi});
@@ -2910,6 +3000,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'इनवॉइस बकाया अवधि' : 'Invoice Due Aging', hi ? 'कितने दिनों से भुगतान बाकी है' : 'Group unpaid invoices by age', Icons.timelapse_rounded, const Color(0xFFD18A18)),
       (hi ? 'सप्लायर खरीद इतिहास' : 'Supplier Purchase History', hi ? 'सप्लायर के अनुसार खरीद रिकॉर्ड' : 'Purchases grouped by supplier', Icons.local_shipping_outlined, const Color(0xFF2563A6)),
       (hi ? 'खर्च कैटेगरी सारांश' : 'Expense Category Summary', hi ? 'किस कैटेगरी में कितना खर्च' : 'See spending by category', Icons.pie_chart_outline_rounded, const Color(0xFF16865A)),
+      (hi ? 'स्टॉक वैल्यूएशन' : 'Stock Valuation', hi ? 'मौजूदा स्टॉक की अनुमानित कीमत' : 'Estimated value of current stock', Icons.price_check_outlined, const Color(0xFF16865A)),
+      (hi ? '7 दिन की बिक्री ट्रेंड' : '7-Day Sales Trend', hi ? 'दिन के अनुसार इनवॉइस राशि' : 'Invoice totals by day', Icons.show_chart_rounded, const Color(0xFF2563A6)),
+      (hi ? 'बिजनेस डेटा चेक' : 'Business Data Check', hi ? 'खाली या अधूरी जानकारी पहचानें' : 'Find blank or incomplete fields', Icons.fact_check_outlined, const Color(0xFFD18A18)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -2983,6 +3076,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SupplierPurchaseHistoryScreen(hindi: hi)));
                           } else if (name == (hi ? 'खर्च कैटेगरी सारांश' : 'Expense Category Summary')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExpenseCategorySummaryScreen(hindi: hi)));
+                          } else if (name == (hi ? 'स्टॉक वैल्यूएशन' : 'Stock Valuation')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => StockValuationScreen(hindi: hi)));
+                          } else if (name == (hi ? '7 दिन की बिक्री ट्रेंड' : '7-Day Sales Trend')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SalesTrendScreen(hindi: hi)));
+                          } else if (name == (hi ? 'बिजनेस डेटा चेक' : 'Business Data Check')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessDataCheckScreen(hindi: hi)));
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
                           } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
