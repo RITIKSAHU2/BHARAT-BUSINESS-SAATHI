@@ -817,7 +817,6 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
             final status = r['status'] as String;
             final color = status == 'Received' ? Colors.green : status == 'Partially Received' ? Colors.orange : const Color(0xFF1769C2);
             return Card(child: ListTile(
-              isThreeLine: true,
               leading: CircleAvatar(backgroundColor: color.withOpacity(.10), child: Icon(Icons.inventory_2_outlined, color: color)),
               title: Text('${r['order_no']} • ${r['item_name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
               subtitle: Text('${r['supplier']}\n${hi ? 'प्राप्त' : 'Received'}: $got/$qty • ${status == 'Pending' ? (hi ? 'पेंडिंग' : 'Pending') : status == 'Ordered' ? (hi ? 'ऑर्डर किया' : 'Ordered') : status == 'Partially Received' ? (hi ? 'कुछ सामान मिला' : 'Partially Received') : (hi ? 'पूरा मिला' : 'Received')}'),
