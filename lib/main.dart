@@ -28,6 +28,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
         await db.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0)');
+        await db.execute('CREATE TABLE stock_movements (id INTEGER PRIMARY KEY AUTOINCREMENT, product_name TEXT NOT NULL, change_qty INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE suppliers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE purchases (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, supplier TEXT, quantity INTEGER NOT NULL DEFAULT 0, amount REAL NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, category TEXT NOT NULL, amount REAL NOT NULL, created_at TEXT NOT NULL)');
@@ -60,6 +61,7 @@ class BusinessDatabase {
           await db.execute('ALTER TABLE invoices ADD COLUMN tax_amount REAL NOT NULL DEFAULT 0');
         }
         if (oldVersion < 8) await db.execute('CREATE TABLE IF NOT EXISTS supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
+        if (oldVersion < 9) await db.execute('CREATE TABLE IF NOT EXISTS stock_movements (id INTEGER PRIMARY KEY AUTOINCREMENT, product_name TEXT NOT NULL, change_qty INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL)');
       },
     );
   }
@@ -89,8 +91,24 @@ class BusinessDatabase {
   }
 
   Future<List<Map<String, Object?>>> getProducts() => _database!.query('products', orderBy: 'name COLLATE NOCASE ASC');
-  Future<int> addProduct(String name, int quantity, double price) => _database!.insert('products', {'name': name.trim(), 'quantity': quantity, 'price': price});
-  Future<int> updateProduct(int id, String name, int quantity, double price) => _database!.update('products', {'name': name.trim(), 'quantity': quantity, 'price': price}, where: 'id = ?', whereArgs: [id]);
+  Future<int> addProduct(String name, int quantity, double price) async {
+    return _database!.transaction((txn) async {
+      final id = await txn.insert('products', {'name': name.trim(), 'quantity': quantity, 'price': price});
+      if (quantity != 0) await txn.insert('stock_movements', {'product_name': name.trim(), 'change_qty': quantity, 'reason': 'Opening stock', 'created_at': DateTime.now().toIso8601String()});
+      return id;
+    });
+  }
+  Future<int> updateProduct(int id, String name, int quantity, double price) async {
+    return _database!.transaction((txn) async {
+      final rows = await txn.query('products', where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return 0;
+      final oldQty = (rows.first['quantity'] as num?)?.toInt() ?? 0;
+      final count = await txn.update('products', {'name': name.trim(), 'quantity': quantity, 'price': price}, where: 'id = ?', whereArgs: [id]);
+      if (quantity != oldQty) await txn.insert('stock_movements', {'product_name': name.trim(), 'change_qty': quantity - oldQty, 'reason': 'Manual stock adjustment', 'created_at': DateTime.now().toIso8601String()});
+      return count;
+    });
+  }
+  Future<List<Map<String, Object?>>> getStockMovements() => _database!.query('stock_movements', orderBy: 'created_at DESC');
   Future<int> deleteProduct(int id) => _database!.delete('products', where: 'id = ?', whereArgs: [id]);
 
   Future<List<Map<String, Object?>>> getSuppliers() => _database!.query('suppliers', orderBy: 'name COLLATE NOCASE ASC');
@@ -105,6 +123,7 @@ class BusinessDatabase {
         if (found.isNotEmpty) {
           final current = (found.first['quantity'] as num?)?.toInt() ?? 0;
           await txn.update('products', {'quantity': current + quantity}, where: 'id = ?', whereArgs: [found.first['id']]);
+          await txn.insert('stock_movements', {'product_name': title.trim(), 'change_qty': quantity, 'reason': 'Purchase received', 'created_at': DateTime.now().toIso8601String()});
         }
       }
       return id;
@@ -647,6 +666,49 @@ class _ProductsScreenState extends State<ProductsScreen> {
       Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
     ])),
   );
+}
+
+class StockMovementScreen extends StatefulWidget {
+  final bool hindi;
+  const StockMovementScreen({super.key, required this.hindi});
+  @override
+  State<StockMovementScreen> createState() => _StockMovementScreenState();
+}
+class _StockMovementScreenState extends State<StockMovementScreen> {
+  late Future<List<Map<String, Object?>>> movements;
+  @override
+  void initState() { super.initState(); movements = BusinessDatabase.instance.getStockMovements(); }
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'स्टॉक मूवमेंट हिस्ट्री' : 'Stock Movement History')),
+      body: FutureBuilder<List<Map<String, Object?>>>(
+        future: movements,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snap.hasError) return Center(child: Text('${snap.error}'));
+          final rows = snap.data ?? [];
+          if (rows.isEmpty) return Center(child: Text(hi ? 'अभी कोई स्टॉक बदलाव दर्ज नहीं है।' : 'No stock movements recorded yet.'));
+          return ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: rows.length,
+            itemBuilder: (context, index) {
+              final row = rows[index];
+              final qty = (row['change_qty'] as num?)?.toInt() ?? 0;
+              final date = DateTime.tryParse(row['created_at'] as String? ?? '');
+              return Card(child: ListTile(
+                leading: CircleAvatar(backgroundColor: (qty >= 0 ? Colors.green : Colors.red).withOpacity(.10), child: Icon(qty >= 0 ? Icons.add : Icons.remove, color: qty >= 0 ? Colors.green : Colors.red)),
+                title: Text(row['product_name'] as String? ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${row['reason']} • ${date == null ? '' : date.toLocal().toString().substring(0, 16)}'),
+                trailing: Text('${qty > 0 ? '+' : ''}$qty', style: TextStyle(fontWeight: FontWeight.w900, color: qty >= 0 ? Colors.green : Colors.red, fontSize: 16)),
+              ));
+            },
+          );
+        },
+      ),
+    );
+  }
 }
 
 class SuppliersScreen extends StatefulWidget {
@@ -1446,6 +1508,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
+      (hi ? 'स्टॉक हिस्ट्री' : 'Stock History', hi ? 'स्टॉक में हर बदलाव का रिकॉर्ड' : 'Track every stock change', Icons.swap_vert_circle_outlined, const Color(0xFF0F8294)),
       (hi ? 'सप्लायर' : 'Suppliers', hi ? 'सप्लायर और पेमेंट' : 'Suppliers and payments', Icons.local_shipping_outlined, const Color(0xFF16865A)),
       (hi ? 'बिलिंग' : 'Billing', hi ? 'बिल और इनवॉइस' : 'Bills and invoices', Icons.receipt_long_outlined, const Color(0xFFC66A16)),
       (hi ? 'रिपोर्ट' : 'Reports', hi ? 'बिक्री और खर्च का सार' : 'Sales and expense summaries', Icons.analytics_outlined, const Color(0xFF7445C5)),
@@ -1499,6 +1562,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi)));
                           } else if (name == (hi ? 'रिपोर्ट' : 'Reports')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessReportsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'स्टॉक हिस्ट्री' : 'Stock History')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => StockMovementScreen(hindi: hi)));
                           } else if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SuppliersScreen(hindi: hi)));
                           } else if (name == (hi ? 'खरीदारी' : 'Purchases')) {
