@@ -553,9 +553,21 @@ class _TransactionManagerScreenState extends State<TransactionManagerScreen> {
         TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
         FilledButton(onPressed: () {
           final digits = phone.text.trim();
-          if (title.text.trim().isEmpty || (double.tryParse(amount.text.trim()) ?? 0) <= 0 || (digits.isNotEmpty && !RegExp(r'^\\d{10}
+          final validPhone = digits.isEmpty || (digits.length == 10 && int.tryParse(digits) != null);
+          if (title.text.trim().isEmpty || (double.tryParse(amount.text.trim()) ?? 0) <= 0 || !validPhone) return;
+          Navigator.pop(dialogContext, true);
+        }, child: Text(hi ? 'सेव करें' : 'Save')),
+      ],
+    ));
+    final value = double.tryParse(amount.text.trim()) ?? 0;
+    if (saved == true && value > 0 && title.text.trim().isNotEmpty) {
+      await BusinessDatabase.instance.addTransaction(title.text, value, kind, phone: phone.text.trim());
+      reload();
+    }
+    title.dispose();
+    amount.dispose();
+    phone.dispose();
   }
-
   @override
   Widget build(BuildContext context) {
     final hi = widget.hindi;
