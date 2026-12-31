@@ -2737,6 +2737,97 @@ class BusinessKnowledgeScreen extends StatelessWidget {
   }
 }
 
+
+class SmartReminderCenterScreen extends StatelessWidget {
+  final bool hindi;
+  const SmartReminderCenterScreen({super.key,required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar:AppBar(title:Text(hindi?'स्मार्ट रिमाइंडर सेंटर':'Smart Reminder Center')),
+    body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getInvoices(),BusinessDatabase.instance.getProducts()]),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load reminders'));
+      final invoices=snap.data![0] as List<Map<String,Object?>>;
+      final products=snap.data![1] as List<Map<String,Object?>>;
+      final now=DateTime.now();
+      final cards=<Widget>[];
+      for(final r in invoices){final due=((r['amount'] as num?)?.toDouble()??0)-((r['paid'] as num?)?.toDouble()??0);final d=DateTime.tryParse(r['created_at']?.toString()??'');if(due>0&&d!=null&&now.difference(d).inDays>=7){cards.add(Card(child:ListTile(leading:const Icon(Icons.payments_outlined,color:Color(0xFFD97706)),title:Text(hindi?'भुगतान फॉलो-अप':'Payment follow-up'),subtitle:Text((r['customer']??'').toString()+' • '+(r['invoice_no']??'').toString()+' • ₹'+due.toStringAsFixed(2)+' '+(hindi?'बाकी':'due')))));}}
+      for(final r in products){final q=(r['quantity'] as num?)?.toInt()??0;if(q<=5){cards.add(Card(child:ListTile(leading:Icon(Icons.inventory_2_outlined,color:q<=0?Colors.red:Colors.orange),title:Text(q<=0?(hindi?'स्टॉक खत्म':'Out of stock'):(hindi?'स्टॉक कम है':'Low stock')),subtitle:Text((r['name']??'').toString()+' • '+q.toString()))));}}
+      return ListView(padding:const EdgeInsets.all(14),children:[Card(child:ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(hindi?'सेव किए गए बिल और स्टॉक से रिमाइंडर':'Reminders from saved invoices and stock'))),if(cards.isEmpty)Padding(padding:const EdgeInsets.all(24),child:Text(hindi?'अभी कोई जरूरी रिमाइंडर नहीं है।':'No important reminders right now.')), ...cards,Padding(padding:const EdgeInsets.all(8),child:Text(hindi?'नोट: 7 दिन पुराने बकाया बिल दिखते हैं। यह इन-ऐप रिमाइंडर है, फोन नोटिफिकेशन नहीं।':'Note: unpaid invoices at least 7 days old are shown. These are in-app reminders, not phone notifications.',style:const TextStyle(fontSize:11,color:Color(0xFF718096))))]);
+    }));
+}
+
+class CashFlowAnalysisScreen extends StatelessWidget {
+  final bool hindi;
+  const CashFlowAnalysisScreen({super.key,required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'कैश फ्लो विश्लेषण':'Cash Flow Analysis')),
+    body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getTransactions(),BusinessDatabase.instance.getExpenses(),BusinessDatabase.instance.getPurchases(),BusinessDatabase.instance.getSalaryRecords()]),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load data'));
+      final tx=snap.data![0] as List<Map<String,Object?>>;
+      final expenses=snap.data![1] as List<Map<String,Object?>>;
+      final purchases=snap.data![2] as List<Map<String,Object?>>;
+      final salaries=snap.data![3] as List<Map<String,Object?>>;
+      final now=DateTime.now();
+      bool month(Object? v){final d=DateTime.tryParse(v?.toString()??'');return d!=null&&d.year==now.year&&d.month==now.month;}
+      double sum(List<Map<String,Object?>> rows,String field,String date)=>rows.where((r)=>month(r[date])).fold<double>(0,(a,r)=>a+((r[field] as num?)?.toDouble()??0));
+      final incoming=tx.where((r)=>r['kind']=='received'&&month(r['created_at'])).fold<double>(0,(a,r)=>a+((r['amount'] as num?)?.toDouble()??0));
+      final outgoing=tx.where((r)=>r['kind']!='received'&&month(r['created_at'])).fold<double>(0,(a,r)=>a+((r['amount'] as num?)?.toDouble()??0))+sum(expenses,'amount','created_at')+sum(purchases,'amount','created_at')+sum(salaries,'amount','paid_at');
+      Widget metric(String title,double value,Color color,IconData icon)=>Card(child:ListTile(leading:Icon(icon,color:color),title:Text(title),trailing:Text('₹'+value.toStringAsFixed(2),style:TextStyle(fontWeight:FontWeight.w900,color:color))));
+      return ListView(padding:const EdgeInsets.all(14),children:[Card(child:ListTile(title:Text(hindi?'इस महीने का दर्ज कैश फ्लो':'Recorded cash flow this month',style:const TextStyle(fontWeight:FontWeight.w800)))),metric(hindi?'प्राप्त पेमेंट':'Incoming payments',incoming,const Color(0xFF16865A),Icons.south_west),metric(hindi?'खर्च और भुगतान':'Outgoing payments',outgoing,const Color(0xFFD97706),Icons.north_east),metric(hindi?'अनुमानित नेट कैश फ्लो':'Estimated net cash flow',incoming-outgoing,incoming>=outgoing?const Color(0xFF16865A):Colors.red,Icons.account_balance_wallet_outlined),Text(hindi?'केवल ऐप में दर्ज लेन-देन, खरीद, खर्च और सैलरी शामिल हैं। यह बैंक बैलेंस नहीं है।':'Includes only recorded transactions, purchases, expenses and salaries. This is not a bank balance.',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))]);
+    }));
+}
+
+class QuotationMakerScreen extends StatefulWidget {
+  final bool hindi;
+  const QuotationMakerScreen({super.key,required this.hindi});
+  @override
+  State<QuotationMakerScreen> createState()=>_QuotationMakerScreenState();
+}
+class _QuotationMakerScreenState extends State<QuotationMakerScreen>{
+  final customer=TextEditingController(),phone=TextEditingController(),item=TextEditingController(),qty=TextEditingController(text:'1'),rate=TextEditingController(),validity=TextEditingController(text:'7 days'),notes=TextEditingController();
+  bool busy=false;
+  @override
+  void dispose(){customer.dispose();phone.dispose();item.dispose();qty.dispose();rate.dispose();validity.dispose();notes.dispose();super.dispose();}
+  Future<void> share() async{
+    final hi=widget.hindi;final q=int.tryParse(qty.text.trim());final p=double.tryParse(rate.text.trim());
+    if(customer.text.trim().isEmpty||item.text.trim().isEmpty||q==null||q<=0||p==null||p<0){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(hi?'ग्राहक, आइटम, मात्रा और रेट भरें।':'Enter customer, item, quantity and rate.')));return;}
+    setState(()=>busy=true);
+    try{
+      final profile=await BusinessDatabase.instance.getBusinessProfile();final total=q*p;final doc=pw.Document();
+      doc.addPage(pw.Page(pageFormat:PdfPageFormat.a4,build:(ctx)=>pw.Padding(padding:const pw.EdgeInsets.all(28),child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+        pw.Text((profile?['name']??'BHARAT BUSINESS SAATHI').toString(),style:pw.TextStyle(fontSize:22,fontWeight:pw.FontWeight.bold)),
+        if((profile?['address']??'').toString().isNotEmpty)pw.Text(profile!['address'].toString()),
+        if((profile?['phone']??'').toString().isNotEmpty)pw.Text('Phone: '+profile!['phone'].toString()),
+        pw.SizedBox(height:24),pw.Text(hi?'मूल्य कोटेशन':'PRICE QUOTATION',style:pw.TextStyle(fontSize:19,fontWeight:pw.FontWeight.bold)),
+        pw.SizedBox(height:12),pw.Text((hi?'ग्राहक: ':'Customer: ')+customer.text.trim()),
+        if(phone.text.trim().isNotEmpty)pw.Text((hi?'मोबाइल: ':'Mobile: ')+phone.text.trim()),
+        pw.SizedBox(height:16),pw.Table.fromTextArray(headers:[hi?'विवरण':'Description',hi?'मात्रा':'Qty',hi?'रेट':'Rate',hi?'कुल':'Total'],data:[[item.text.trim(),q.toString(),'Rs. '+p.toStringAsFixed(2),'Rs. '+total.toStringAsFixed(2)]]),
+        pw.SizedBox(height:14),pw.Align(alignment:pw.Alignment.centerRight,child:pw.Text((hi?'कुल राशि: ':'Grand Total: ')+'Rs. '+total.toStringAsFixed(2),style:pw.TextStyle(fontSize:16,fontWeight:pw.FontWeight.bold))),
+        pw.SizedBox(height:16),pw.Text((hi?'वैधता: ':'Validity: ')+(validity.text.trim().isEmpty?'7 days':validity.text.trim())),
+        if(notes.text.trim().isNotEmpty)pw.Text((hi?'नोट: ':'Notes: ')+notes.text.trim()),
+        pw.Spacer(),pw.Text(hi?'यह कोटेशन है, टैक्स इनवॉइस नहीं।':'This is a quotation, not a tax invoice.',style:const pw.TextStyle(fontSize:9))
+      ]))));
+      await Printing.sharePdf(bytes:await doc.save(),filename:'quotation_'+DateTime.now().millisecondsSinceEpoch.toString()+'.pdf');
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text((hi?'PDF नहीं बन पाया: ':'Could not create PDF: ')+e.toString())));}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override
+  Widget build(BuildContext context){final hi=widget.hindi;InputDecoration dec(String en,String hn)=>InputDecoration(labelText:hi?hn:en,border:const OutlineInputBorder());
+    return Scaffold(appBar:AppBar(title:Text(hi?'कोटेशन मेकर':'Quotation Maker')),body:ListView(padding:const EdgeInsets.all(16),children:[
+      TextField(controller:customer,decoration:dec('Customer name','ग्राहक का नाम')),const SizedBox(height:10),
+      TextField(controller:phone,keyboardType:TextInputType.phone,decoration:dec('Mobile (optional)','मोबाइल (वैकल्पिक)')),const SizedBox(height:10),
+      TextField(controller:item,decoration:dec('Product / Service','प्रोडक्ट / सर्विस')),const SizedBox(height:10),
+      Row(children:[Expanded(child:TextField(controller:qty,keyboardType:TextInputType.number,decoration:dec('Quantity','मात्रा'))),const SizedBox(width:10),Expanded(child:TextField(controller:rate,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:dec('Unit rate (₹)','प्रति यूनिट रेट (₹)')))]),const SizedBox(height:10),
+      TextField(controller:validity,decoration:dec('Validity','वैधता')),const SizedBox(height:10),
+      TextField(controller:notes,maxLines:3,decoration:dec('Notes / Terms','नोट / शर्तें')),const SizedBox(height:18),
+      FilledButton.icon(onPressed:busy?null:share,icon:busy?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.picture_as_pdf),label:Text(hi?'PDF बनाकर शेयर करें':'Create & Share PDF')),
+      const SizedBox(height:8),Text(hi?'PDF शेयर होगा; यह अभी इनवॉइस रिकॉर्ड में सेव नहीं होगा।':'The PDF is shareable; it is not saved as an invoice record.',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))
+    ]));
+  }
+}
+
 class DashboardScreen extends StatefulWidget {
   final bool hindi;
   const DashboardScreen({super.key, required this.hindi});
@@ -3003,6 +3094,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'स्टॉक वैल्यूएशन' : 'Stock Valuation', hi ? 'मौजूदा स्टॉक की अनुमानित कीमत' : 'Estimated value of current stock', Icons.price_check_outlined, const Color(0xFF16865A)),
       (hi ? '7 दिन की बिक्री ट्रेंड' : '7-Day Sales Trend', hi ? 'दिन के अनुसार इनवॉइस राशि' : 'Invoice totals by day', Icons.show_chart_rounded, const Color(0xFF2563A6)),
       (hi ? 'बिजनेस डेटा चेक' : 'Business Data Check', hi ? 'खाली या अधूरी जानकारी पहचानें' : 'Find blank or incomplete fields', Icons.fact_check_outlined, const Color(0xFFD18A18)),
+      (hi ? 'स्मार्ट रिमाइंडर सेंटर' : 'Smart Reminder Center', hi ? 'बकाया पेमेंट और कम स्टॉक' : 'Payment follow-ups and low stock', Icons.notifications_active_outlined, const Color(0xFFD97706)),
+      (hi ? 'कैश फ्लो विश्लेषण' : 'Cash Flow Analysis', hi ? 'इस महीने का आवक-जावक हिसाब' : 'Monthly incoming and outgoing summary', Icons.account_balance_wallet_outlined, const Color(0xFF16865A)),
+      (hi ? 'कोटेशन मेकर' : 'Quotation Maker', hi ? 'ग्राहक के लिए PDF कोटेशन' : 'Create and share price quotations', Icons.request_quote_outlined, const Color(0xFF2563A6)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -3082,6 +3176,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SalesTrendScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस डेटा चेक' : 'Business Data Check')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessDataCheckScreen(hindi: hi)));
+                          } else if (name == (hi ? 'स्मार्ट रिमाइंडर सेंटर' : 'Smart Reminder Center')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartReminderCenterScreen(hindi: hi)));
+                          } else if (name == (hi ? 'कैश फ्लो विश्लेषण' : 'Cash Flow Analysis')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => CashFlowAnalysisScreen(hindi: hi)));
+                          } else if (name == (hi ? 'कोटेशन मेकर' : 'Quotation Maker')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => QuotationMakerScreen(hindi: hi)));
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
                           } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
