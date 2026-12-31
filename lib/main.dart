@@ -499,18 +499,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _home(bool hi) => ListView(
     padding: const EdgeInsets.all(16),
     children: [
-      Text(hi ? 'नमस्ते! 👋' : 'Welcome! 👋', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF142B4A))),
-      Text(hi ? 'आज के कारोबार का एक नज़र में हाल' : 'Your business at a glance', style: const TextStyle(color: Color(0xFF64748B))),
-      const SizedBox(height: 16),
-      Card(child: Padding(padding: const EdgeInsets.all(15), child: Row(children: [
-        CircleAvatar(backgroundColor: const Color(0xFFE8F1FC), child: Icon(Icons.storefront, color: blue)),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(hi ? 'मेरा बिजनेस' : 'My Business', style: const TextStyle(fontWeight: FontWeight.bold)),
-          Text(hi ? 'बिजनेस सेटअप पूरा होने पर यहाँ नाम दिखेगा' : 'Your business name will appear after setup', style: const TextStyle(fontSize: 11, color: Color(0xFF718096))),
-        ])),
-        Icon(Icons.keyboard_arrow_down, color: blue),
-      ]))),
+      Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1769C2), Color(0xFF0B3B73)]),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [BoxShadow(color: blue.withOpacity(.20), blurRadius: 18, offset: const Offset(0, 8))],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(hi ? 'नमस्ते! 👋' : 'Welcome! 👋', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: Colors.white))),
+            Container(width: 42, height: 42, decoration: BoxDecoration(color: Colors.white.withOpacity(.16), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.storefront_rounded, color: Colors.white)),
+          ]),
+          const SizedBox(height: 5),
+          Text(hi ? 'आज अपने कारोबार को बेहतर तरीके से संभालें।' : 'Manage your business with confidence today.', style: TextStyle(color: Colors.white.withOpacity(.86), fontSize: 12)),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(.13), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withOpacity(.16))),
+            child: Row(children: [
+              const Icon(Icons.business_center_outlined, color: Colors.white, size: 20),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(hi ? 'मेरा बिजनेस' : 'My Business', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                Text(hi ? 'बिजनेस प्रोफाइल सेटअप बाकी है' : 'Business profile setup pending', style: TextStyle(color: Colors.white.withOpacity(.78), fontSize: 10)),
+              ])),
+              const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white, size: 14),
+            ]),
+          ),
+        ]),
+      ),
       const SizedBox(height: 12),
       Row(children: [
         Expanded(child: _metric(hi ? 'आज की बिक्री' : "Today's sales", '₹0', Icons.trending_up, const Color(0xFF1769C2))),
@@ -556,12 +574,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
   );
 
   Widget _metric(String label, String value, IconData icon, Color color) => Card(
-    child: Padding(padding: const EdgeInsets.all(13), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, color: color),
-      const SizedBox(height: 8),
-      Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF142B4A))),
-      Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-    ])),
+    margin: EdgeInsets.zero,
+    elevation: 1.2,
+    shadowColor: color.withOpacity(.10),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: color.withOpacity(.12))),
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(width: 38, height: 38, decoration: BoxDecoration(color: color.withOpacity(.10), borderRadius: BorderRadius.circular(12)), child: Icon(icon, color: color, size: 21)),
+          const Spacer(),
+          Icon(Icons.more_horiz, color: color.withOpacity(.55), size: 20),
+        ]),
+        const SizedBox(height: 13),
+        Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF142B4A))),
+        const SizedBox(height: 3),
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+      ]),
+    ),
   );
 
   Widget _action(String label, IconData icon, VoidCallback onTap) => Card(
