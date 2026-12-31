@@ -1550,81 +1550,148 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _home(bool hi) => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1769C2), Color(0xFF0B3B73)]),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [BoxShadow(color: blue.withOpacity(.20), blurRadius: 18, offset: const Offset(0, 8))],
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(hi ? 'नमस्ते! 👋' : 'Welcome! 👋', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: Colors.white))),
-            Container(width: 42, height: 42, decoration: BoxDecoration(color: Colors.white.withOpacity(.16), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.storefront_rounded, color: Colors.white)),
-          ]),
-          const SizedBox(height: 5),
-          Text(hi ? 'आज अपने कारोबार को बेहतर तरीके से संभालें।' : 'Manage your business with confidence today.', style: TextStyle(color: Colors.white.withOpacity(.86), fontSize: 12)),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(color: Colors.white.withOpacity(.13), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withOpacity(.16))),
-            child: Row(children: [
-              const Icon(Icons.business_center_outlined, color: Colors.white, size: 20),
+  Widget _home(bool hi) => FutureBuilder<List<dynamic>>(
+    future: Future.wait([
+      BusinessDatabase.instance.getTransactions(),
+      BusinessDatabase.instance.getInvoices(),
+      BusinessDatabase.instance.getCustomers(),
+      BusinessDatabase.instance.getProducts(),
+      BusinessDatabase.instance.getExpenses(),
+      BusinessDatabase.instance.getBusinessProfile(),
+    ]),
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError || !snapshot.hasData) {
+        return Center(child: Text(hi ? 'डैशबोर्ड डेटा लोड नहीं हो पाया।' : 'Could not load dashboard data.'));
+      }
+      final tx = snapshot.data![0] as List<Map<String, Object?>>;
+      final invoices = snapshot.data![1] as List<Map<String, Object?>>;
+      final customers = snapshot.data![2] as List<Map<String, Object?>>;
+      final products = snapshot.data![3] as List<Map<String, Object?>>;
+      final expenses = snapshot.data![4] as List<Map<String, Object?>>;
+      final profile = snapshot.data![5] as Map<String, Object?>?;
+      final now = DateTime.now();
+      bool isToday(Object? value) {
+        final date = DateTime.tryParse(value?.toString() ?? '');
+        return date != null && date.year == now.year && date.month == now.month && date.day == now.day;
+      }
+      final todaySales = tx.where((r) => r['kind'] == 'sale' && isToday(r['created_at']))
+          .fold<double>(0, (sum, r) => sum + ((r['amount'] as num?)?.toDouble() ?? 0));
+      final todayExpenses = expenses.where((r) => isToday(r['created_at']))
+          .fold<double>(0, (sum, r) => sum + ((r['amount'] as num?)?.toDouble() ?? 0));
+      final due = invoices.fold<double>(0, (sum, r) {
+        final amount = (r['amount'] as num?)?.toDouble() ?? 0;
+        final paid = (r['paid'] as num?)?.toDouble() ?? 0;
+        return sum + (amount - paid).clamp(0, double.infinity);
+      });
+      final lowProducts = products.where((r) => ((r['quantity'] as num?)?.toInt() ?? 0) <= 5).toList();
+      final money = (double value) => '₹${value.toStringAsFixed(0)}';
+      final businessName = (profile?['name'] as String?)?.trim();
+      final tips = <String>[
+        if (lowProducts.isNotEmpty)
+          (hi ? '${lowProducts.length} प्रोडक्ट का स्टॉक 5 या उससे कम है। खरीदने से पहले उनकी वास्तविक जरूरत जाँचें।' : '${lowProducts.length} products have stock of 5 or less. Review demand before restocking.'),
+        if (due > 0)
+          (hi ? 'ग्राहकों से ${money(due)} लेना बाकी है। बकाया इनवॉइस देखकर फॉलो-अप करें।' : '${money(due)} is outstanding from customers. Review unpaid invoices and follow up.'),
+        if (todaySales == 0 && todayExpenses == 0 && tx.isEmpty && invoices.isEmpty)
+          (hi ? 'अपनी पहली बिक्री, ग्राहक और खर्च दर्ज करें। फिर यहाँ आपका दैनिक बिजनेस विश्लेषण दिखेगा।' : 'Add your first sale, customer and expense to start seeing daily business insights here.'),
+        if (todaySales > 0)
+          (hi ? 'आज दर्ज बिक्री ${money(todaySales)} है। सभी बिक्री एंट्री दिन के अंत में मिलाएँ।' : 'Recorded sales today are ${money(todaySales)}. Reconcile entries at the end of the day.'),
+        if (todayExpenses > 0)
+          (hi ? 'आज दर्ज खर्च ${money(todayExpenses)} है। रसीदों से मिलान कर लें।' : 'Recorded expenses today are ${money(todayExpenses)}. Reconcile them with receipts.'),
+        if (lowProducts.isEmpty && due <= 0 && todaySales <= 0 && todayExpenses <= 0 && tx.isNotEmpty)
+          (hi ? 'मौजूदा रिकॉर्ड में कोई बड़ी चेतावनी नहीं दिख रही। नियमित रूप से एंट्री अपडेट करते रहें।' : 'No major flags in the current records. Keep entries up to date.'),
+      ];
+      return RefreshIndicator(
+        onRefresh: () async { setState(() {}); await Future<void>.delayed(const Duration(milliseconds: 250)); },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1769C2), Color(0xFF0B3B73)]),
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [BoxShadow(color: blue.withOpacity(.20), blurRadius: 18, offset: const Offset(0, 8))],
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(hi ? 'नमस्ते! 👋' : 'Welcome! 👋', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: Colors.white))),
+                  const Icon(Icons.storefront_rounded, color: Colors.white, size: 30),
+                ]),
+                const SizedBox(height: 5),
+                Text(hi ? 'आज अपने कारोबार की सही स्थिति देखें।' : 'See what is happening in your business today.', style: TextStyle(color: Colors.white.withOpacity(.86), fontSize: 12)),
+                const SizedBox(height: 14),
+                Text(businessName == null || businessName.isEmpty ? (hi ? 'मेरा बिजनेस' : 'My Business') : businessName,
+                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                Text(hi ? 'आपके सेव किए गए रिकॉर्ड के आधार पर' : 'Based on your saved records',
+                    style: TextStyle(color: Colors.white.withOpacity(.78), fontSize: 11)),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(child: _metric(hi ? 'आज की बिक्री' : "Today's sales", money(todaySales), Icons.trending_up, const Color(0xFF1769C2))),
               const SizedBox(width: 10),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(hi ? 'मेरा बिजनेस' : 'My Business', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                Text(hi ? 'बिजनेस प्रोफाइल सेटअप बाकी है' : 'Business profile setup pending', style: TextStyle(color: Colors.white.withOpacity(.78), fontSize: 10)),
-              ])),
-              const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white, size: 14),
+              Expanded(child: _metric(hi ? 'आज का खर्च' : "Today's expenses", money(todayExpenses), Icons.receipt_long_outlined, const Color(0xFFE49A25))),
             ]),
-          ),
-        ]),
-      ),
-      const SizedBox(height: 12),
-      Row(children: [
-        Expanded(child: _metric(hi ? 'आज की बिक्री' : "Today's sales", '₹0', Icons.trending_up, const Color(0xFF1769C2))),
-        const SizedBox(width: 10),
-        Expanded(child: _metric(hi ? 'लेना बाकी' : 'To collect', '₹0', Icons.account_balance_wallet_outlined, const Color(0xFFE49A25))),
-      ]),
-      const SizedBox(height: 10),
-      Row(children: [
-        Expanded(child: _metric(hi ? 'ग्राहक' : 'Customers', '0', Icons.people_outline, const Color(0xFF4778C7))),
-        const SizedBox(width: 10),
-        Expanded(child: _metric(hi ? 'कम स्टॉक' : 'Low stock', '0', Icons.inventory_2_outlined, const Color(0xFF8B63B5))),
-      ]),
-      const SizedBox(height: 20),
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(hi ? 'क्विक एक्शन' : 'Quick actions', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF142B4A))),
-        TextButton(onPressed: () => _showMore(hi), child: Text(hi ? 'और देखें' : 'View all')),
-      ]),
-      GridView.count(
-        crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 9, crossAxisSpacing: 9, childAspectRatio: 2.2,
-        children: [
-          _action(hi ? 'नया ग्राहक' : 'Add customer', Icons.person_add_alt_1, () => setState(() => tab = 4)),
-          _action(hi ? 'बिक्री एंट्री' : 'Add sale', Icons.add_shopping_cart, () => setState(() => tab = 1)),
-          _action(hi ? 'पेमेंट एंट्री' : 'Add payment', Icons.payments_outlined, () => setState(() => tab = 2)),
-          _action(hi ? 'स्टॉक देखें' : 'View stock', Icons.inventory_2_outlined, () => setState(() => tab = 3)),
-        ],
-      ),
-      const SizedBox(height: 16),
-      Card(child: ListTile(
-        leading: Icon(Icons.grid_view_rounded, color: blue),
-        title: Text(hi ? 'सभी बिजनेस' : 'All Businesses', style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text(hi ? 'कई बिजनेस का संयुक्त अवलोकन' : 'Combined overview of your businesses'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => _notice(hi ? 'Multi-Business सुविधा आगे जोड़ी जाएगी।' : 'Multi-Business is planned for a later phase.'),
-      )),
-      Card(child: ListTile(
-        leading: Icon(Icons.more_horiz, color: blue),
-        title: Text(hi ? 'More सुविधाएँ' : 'More features', style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text(hi ? 'रिपोर्ट, सप्लायर, बिलिंग, सेटिंग्स और अन्य' : 'Reports, suppliers, billing, settings and more'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => _showMore(hi),
-      )),
-    ],
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: _metric(hi ? 'लेना बाकी' : 'To collect', money(due), Icons.account_balance_wallet_outlined, const Color(0xFF16865A))),
+              const SizedBox(width: 10),
+              Expanded(child: _metric(hi ? 'कम स्टॉक' : 'Low stock', '${lowProducts.length}', Icons.inventory_2_outlined, const Color(0xFF8B63B5))),
+            ]),
+            const SizedBox(height: 10),
+            _metric(hi ? 'कुल ग्राहक' : 'Total customers', '${customers.length}', Icons.people_outline, const Color(0xFF4778C7)),
+            const SizedBox(height: 20),
+            Row(children: [
+              const Icon(Icons.auto_awesome, color: Color(0xFF7C3AED)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(hi ? 'आपका Daily Business Intelligence' : 'Your Daily Business Intelligence', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF142B4A)))),
+            ]),
+            const SizedBox(height: 4),
+            Text(hi ? 'रिकॉर्ड से मिले संकेत और काम के अगले कदम' : 'Practical next steps based on your records', style: const TextStyle(fontSize: 11, color: Color(0xFF718096))),
+            const SizedBox(height: 8),
+            ...tips.map((tip) => Card(
+              margin: const EdgeInsets.only(bottom: 7),
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.lightbulb_outline, color: Color(0xFF7C3AED)),
+                title: Text(tip, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+            )),
+            Card(child: ListTile(
+              leading: const Icon(Icons.auto_awesome, color: Color(0xFF7C3AED)),
+              title: Text(hi ? 'पूरा बिजनेस AI विश्लेषण' : 'Full Business AI Insights', style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(hi ? 'बिक्री, स्टॉक, खर्च और बकाया की जाँच करें' : 'Review sales, stock, expenses and dues'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi))),
+            )),
+            const SizedBox(height: 12),
+            Text(hi ? 'क्विक एक्शन' : 'Quick actions', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF142B4A))),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 9, crossAxisSpacing: 9, childAspectRatio: 2.2,
+              children: [
+                _action(hi ? 'नया ग्राहक' : 'Add customer', Icons.person_add_alt_1, () => setState(() => tab = 4)),
+                _action(hi ? 'बिक्री एंट्री' : 'Add sale', Icons.add_shopping_cart, () => setState(() => tab = 1)),
+                _action(hi ? 'पेमेंट एंट्री' : 'Add payment', Icons.payments_outlined, () => setState(() => tab = 2)),
+                _action(hi ? 'स्टॉक देखें' : 'View stock', Icons.inventory_2_outlined, () => setState(() => tab = 3)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Card(child: ListTile(
+              leading: Icon(Icons.more_horiz, color: blue),
+              title: Text(hi ? 'More सुविधाएँ' : 'More features', style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(hi ? 'रिपोर्ट, सप्लायर, बिलिंग और सेटिंग्स' : 'Reports, suppliers, billing and settings'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showMore(hi),
+            )),
+          ],
+        ),
+      );
+    },
   );
 
   Widget _metric(String label, String value, IconData icon, Color color) => Card(
