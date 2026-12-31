@@ -1516,6 +1516,105 @@ class ProfitAnalysisScreen extends StatelessWidget {
   }
 }
 
+
+class InvoiceDueAgingScreen extends StatelessWidget {
+  final bool hindi;
+  const InvoiceDueAgingScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) {
+    final hi=hindi;
+    return Scaffold(
+      appBar:AppBar(title:Text(hi?'इनवॉइस बकाया अवधि':'Invoice Due Aging')),
+      body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getInvoices(),builder:(context,snap){
+        if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError)return Center(child:Text(hi?'डेटा लोड नहीं हुआ':'Could not load invoices'));
+        final now=DateTime.now();
+        final groups=<String,List<Map<String,Object?>>>{'0-7 days':[],'8-30 days':[],'31-60 days':[],'60+ days':[]};
+        for(final row in snap.data??[]){
+          final amount=(row['amount'] as num?)?.toDouble()??0;
+          final paid=(row['paid'] as num?)?.toDouble()??0;
+          final due=(amount-paid).clamp(0,double.infinity).toDouble();
+          if(due<=0)continue;
+          final date=DateTime.tryParse(row['created_at'] as String? ?? '');
+          final age=date==null?0:now.difference(date).inDays.clamp(0,99999);
+          final key=age<=7?'0-7 days':age<=30?'8-30 days':age<=60?'31-60 days':'60+ days';
+          groups[key]!.add(row);
+        }
+        String label(String key)=>hi?({'0-7 days':'0–7 दिन','8-30 days':'8–30 दिन','31-60 days':'31–60 दिन','60+ days':'60+ दिन'}[key]??key):key;
+        return ListView(padding:const EdgeInsets.all(12),children:[
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:Text(hi?'इनवॉइस की उम्र के आधार पर बकाया देखें। तारीख उपलब्ध न होने पर रिकॉर्ड 0–7 दिन समूह में दिखेगा।':'Review outstanding invoices by age. Records without a valid date are placed in the 0–7 day group.',style:const TextStyle(fontSize:12,color:Color(0xFF718096))))),
+          ...groups.entries.map((entry){
+            final rows=entry.value;
+            final total=rows.fold<double>(0,(sum,r)=>sum+(((r['amount'] as num?)?.toDouble()??0)-((r['paid'] as num?)?.toDouble()??0)).clamp(0,double.infinity).toDouble());
+            return Card(child:ExpansionTile(
+              leading:const Icon(Icons.schedule,color:Color(0xFF1769C2)),
+              title:Text(label(entry.key),style:const TextStyle(fontWeight:FontWeight.w800)),
+              subtitle:Text('${rows.length} ${hi?'इनवॉइस':'invoices'}'),
+              trailing:Text('₹${total.toStringAsFixed(0)}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xFFB7791F))),
+              children:rows.map((r){
+                final amount=(r['amount'] as num?)?.toDouble()??0;
+                final paid=(r['paid'] as num?)?.toDouble()??0;
+                return ListTile(title:Text('${r['customer']} • ${r['invoice_no']}'),subtitle:Text(r['created_at'] as String? ?? ''),trailing:Text('₹${(amount-paid).clamp(0,double.infinity).toStringAsFixed(0)}'));
+              }).toList(),
+            ));
+          }),
+        ]);
+      }),
+    );
+  }
+}
+
+class SupplierPurchaseHistoryScreen extends StatelessWidget {
+  final bool hindi;
+  const SupplierPurchaseHistoryScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) {
+    final hi=hindi;
+    return Scaffold(
+      appBar:AppBar(title:Text(hi?'सप्लायर खरीद इतिहास':'Supplier Purchase History')),
+      body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getSuppliers(),BusinessDatabase.instance.getPurchases()]),builder:(context,snap){
+        if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError||!snap.hasData)return Center(child:Text(hi?'डेटा लोड नहीं हुआ':'Could not load supplier history'));
+        final suppliers=snap.data![0] as List<Map<String,Object?>>;
+        final purchases=snap.data![1] as List<Map<String,Object?>>;
+        final names=<String>{...suppliers.map((r)=>(r['name'] as String? ?? '').trim()),...purchases.map((r)=>(r['supplier'] as String? ?? '').trim())}..removeWhere((v)=>v.isEmpty);
+        if(names.isEmpty)return Center(child:Text(hi?'अभी सप्लायर खरीद रिकॉर्ड नहीं हैं':'No supplier purchase records yet'));
+        return ListView(padding:const EdgeInsets.all(12),children:names.toList()..sort((a,b)=>a.toLowerCase().compareTo(b.toLowerCase()))..map((name){
+          final rows=purchases.where((r)=>(r['supplier'] as String? ?? '').trim()==name).toList();
+          final total=rows.fold<double>(0,(sum,r)=>sum+((r['amount'] as num?)?.toDouble()??0));
+          return Card(child:ExpansionTile(leading:const Icon(Icons.local_shipping_outlined),title:Text(name,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text('${rows.length} ${hi?'खरीद रिकॉर्ड':'purchase records'}'),trailing:Text('₹${total.toStringAsFixed(0)}'),children:rows.map((r)=>ListTile(title:Text(r['title'] as String? ?? ''),subtitle:Text('${r['quantity']} • ${r['created_at']}'),trailing:Text('₹${((r['amount'] as num?)?.toDouble()??0).toStringAsFixed(0)}'))).toList()));
+        }).toList());
+      }),
+    );
+  }
+}
+
+class ExpenseCategorySummaryScreen extends StatelessWidget {
+  final bool hindi;
+  const ExpenseCategorySummaryScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) {
+    final hi=hindi;
+    return Scaffold(
+      appBar:AppBar(title:Text(hi?'खर्च कैटेगरी सारांश':'Expense Category Summary')),
+      body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getExpenses(),builder:(context,snap){
+        if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError)return Center(child:Text(hi?'डेटा लोड नहीं हुआ':'Could not load expenses'));
+        final rows=snap.data??[];
+        final totals=<String,double>{};
+        for(final r in rows){final category=(r['category'] as String? ?? '').trim();final key=category.isEmpty?(hi?'अन्य':'Other'):category;totals[key]=(totals[key]??0)+((r['amount'] as num?)?.toDouble()??0);}
+        final sorted=totals.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+        final grand=sorted.fold<double>(0,(sum,e)=>sum+e.value);
+        if(sorted.isEmpty)return Center(child:Text(hi?'अभी खर्च रिकॉर्ड नहीं हैं':'No expenses recorded yet'));
+        return ListView(padding:const EdgeInsets.all(12),children:[
+          Card(child:ListTile(title:Text(hi?'कुल दर्ज खर्च':'Total recorded expenses'),trailing:Text('₹${grand.toStringAsFixed(2)}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)))),
+          ...sorted.map((e){final pct=grand<=0?0:e.value/grand;return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text(e.key,style:const TextStyle(fontWeight:FontWeight.w800))),Text('₹${e.value.toStringAsFixed(2)}')]),const SizedBox(height:8),LinearProgressIndicator(value:pct),const SizedBox(height:4),Text('${(pct*100).toStringAsFixed(1)}% • ${rows.where((r)=>(r['category'] as String? ?? '').trim()==e.key).length} ${hi?'रिकॉर्ड':'records'}',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))])));}),
+        ]);
+      }),
+    );
+  }
+}
+
 class SuppliersScreen extends StatefulWidget {
   final bool hindi;
   const SuppliersScreen({super.key, required this.hindi});
@@ -2611,6 +2710,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'स्मार्ट स्टॉक अलर्ट' : 'Smart Inventory Alerts', hi ? 'कम और खत्म होते स्टॉक की चेतावनी' : 'Low and out-of-stock product alerts', Icons.notification_important_outlined, const Color(0xFFD18A18)),
       (hi ? 'ग्राहक खरीद इतिहास' : 'Customer Purchase History', hi ? 'हर ग्राहक के इनवॉइस और खरीद रिकॉर्ड' : 'Invoices and purchase records by customer', Icons.history_rounded, const Color(0xFF2563A6)),
       (hi ? 'कमाई विश्लेषण' : 'Profit Analysis', hi ? 'दर्ज बिल, खरीद और खर्च का अंतर' : 'Compare recorded invoices, purchases and expenses', Icons.query_stats_rounded, const Color(0xFF16865A)),
+      (hi ? 'इनवॉइस बकाया अवधि' : 'Invoice Due Aging', hi ? 'कितने दिनों से भुगतान बाकी है' : 'Group unpaid invoices by age', Icons.timelapse_rounded, const Color(0xFFD18A18)),
+      (hi ? 'सप्लायर खरीद इतिहास' : 'Supplier Purchase History', hi ? 'सप्लायर के अनुसार खरीद रिकॉर्ड' : 'Purchases grouped by supplier', Icons.local_shipping_outlined, const Color(0xFF2563A6)),
+      (hi ? 'खर्च कैटेगरी सारांश' : 'Expense Category Summary', hi ? 'किस कैटेगरी में कितना खर्च' : 'See spending by category', Icons.pie_chart_outline_rounded, const Color(0xFF16865A)),
       (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
@@ -2675,6 +2777,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerPurchaseHistoryScreen(hindi: hi)));
                           } else if (name == (hi ? 'कमाई विश्लेषण' : 'Profit Analysis')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProfitAnalysisScreen(hindi: hi)));
+                          } else if (name == (hi ? 'इनवॉइस बकाया अवधि' : 'Invoice Due Aging')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceDueAgingScreen(hindi: hi)));
+                          } else if (name == (hi ? 'सप्लायर खरीद इतिहास' : 'Supplier Purchase History')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SupplierPurchaseHistoryScreen(hindi: hi)));
+                          } else if (name == (hi ? 'खर्च कैटेगरी सारांश' : 'Expense Category Summary')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExpenseCategorySummaryScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
