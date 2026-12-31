@@ -189,6 +189,18 @@ class BusinessDatabase {
   }
   Future<List<Map<String, Object?>>> getSupplierPayments(String supplier) => _database!.query('supplier_payments', where: 'supplier = ?', whereArgs: [supplier], orderBy: 'paid_at DESC');
   Future<int> addSupplierPayment(String supplier, double amount, String note) => _database!.insert('supplier_payments', {'supplier': supplier.trim(), 'amount': amount, 'note': note.trim(), 'paid_at': DateTime.now().toIso8601String()});
+  Future<List<Map<String, Object?>>> getAllSupplierPayments() => _database!.query('supplier_payments', orderBy: 'paid_at DESC');
+  Future<List<Map<String, Object?>>> getBusinessActivity() => _database!.rawQuery("""
+    SELECT 'Payment' AS kind, title AS title, amount AS amount, created_at AS activity_at FROM transactions WHERE is_deleted = 0
+    UNION ALL SELECT 'Invoice', invoice_no || ' • ' || customer, amount, created_at FROM invoices
+    UNION ALL SELECT 'Purchase', title || ' • ' || COALESCE(supplier,''), amount, created_at FROM purchases
+    UNION ALL SELECT 'Expense', title || ' • ' || category, amount, created_at FROM expenses
+    UNION ALL SELECT 'Supplier payment', supplier, amount, paid_at FROM supplier_payments
+    UNION ALL SELECT 'Salary', employee_name || ' • ' || month, amount, paid_at FROM salary_records
+    UNION ALL SELECT 'Purchase order', order_no || ' • ' || item_name, quantity * rate, created_at FROM purchase_orders
+    UNION ALL SELECT 'Stock movement', product_name || ' • ' || reason, change_qty, created_at FROM stock_movements
+    ORDER BY activity_at DESC LIMIT 100
+  """);
 
   Future<List<Map<String, Object?>>> getEmployees() => _database!.query('employees', orderBy: 'name COLLATE NOCASE ASC');
   Future<int> addEmployee(String name, String role, String phone, double salary) => _database!.insert('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary, 'created_at': DateTime.now().toIso8601String()});
@@ -2927,6 +2939,32 @@ class _InsightTile extends StatelessWidget {
 }
 
 
+
+class SupplierPaymentInsightsScreen extends StatelessWidget {
+ final bool hindi; const SupplierPaymentInsightsScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'सप्लायर पेमेंट इनसाइट्स':'Supplier Payment Insights')),body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getAllSupplierPayments(),builder:(context,snap){
+ if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+ if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load supplier payments'));
+ final rows=snap.data!;final total=rows.fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));final bySupplier=<String,double>{};for(final r in rows){final n=(r['supplier']??'').toString();bySupplier[n]=(bySupplier[n]??0)+((r['amount'] as num?)?.toDouble()??0);}final ranked=bySupplier.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+ return ListView(padding:const EdgeInsets.all(14),children:[_InsightTile(label:hindi?'कुल सप्लायर पेमेंट':'Total supplier payments',value:'₹'+total.toStringAsFixed(2),icon:Icons.payments_outlined),_InsightTile(label:hindi?'पेमेंट एंट्री':'Payment entries',value:rows.length.toString(),icon:Icons.receipt_long_outlined),Text(hindi?'सप्लायर के अनुसार':'By supplier',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),if(ranked.isEmpty)Padding(padding:const EdgeInsets.all(18),child:Text(hindi?'अभी कोई पेमेंट दर्ज नहीं है।':'No supplier payments recorded yet.')),...ranked.map((e)=>Card(child:ListTile(title:Text(e.key),trailing:Text('₹'+e.value.toStringAsFixed(2),style:const TextStyle(fontWeight:FontWeight.w800))))),Text(hindi?'हाल के पेमेंट':'Recent payments',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),...rows.take(30).map((r)=>Card(child:ListTile(title:Text((r['supplier']??'').toString()),subtitle:Text((r['note']??'').toString()),trailing:Text('₹'+((r['amount'] as num?)?.toStringAsFixed(2)??'0.00')))))]);
+ }));
+}
+class SalaryPaymentInsightsScreen extends StatelessWidget {
+ final bool hindi; const SalaryPaymentInsightsScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'सैलरी पेमेंट इनसाइट्स':'Salary Payment Insights')),body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getSalaryRecords(),builder:(context,snap){
+ if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load salary records'));
+ final rows=snap.data!;final total=rows.fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));final months=<String,double>{};for(final r in rows){final m=(r['month']??'').toString();months[m]=(months[m]??0)+((r['amount'] as num?)?.toDouble()??0);}final sorted=months.entries.toList()..sort((a,b)=>b.key.compareTo(a.key));
+ return ListView(padding:const EdgeInsets.all(14),children:[_InsightTile(label:hindi?'कुल भुगतान की गई सैलरी':'Total salary paid',value:'₹'+total.toStringAsFixed(2),icon:Icons.account_balance_wallet_outlined),_InsightTile(label:hindi?'पेमेंट रिकॉर्ड':'Salary payment records',value:rows.length.toString(),icon:Icons.receipt_long_outlined),Text(hindi?'महीने के अनुसार':'Monthly summary',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),if(sorted.isEmpty)Padding(padding:const EdgeInsets.all(18),child:Text(hindi?'अभी सैलरी पेमेंट दर्ज नहीं है।':'No salary payments recorded yet.')),...sorted.map((e)=>Card(child:ListTile(title:Text(e.key),trailing:Text('₹'+e.value.toStringAsFixed(2),style:const TextStyle(fontWeight:FontWeight.w800))))),Text(hindi?'हाल के भुगतान':'Recent payments',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),...rows.take(40).map((r)=>Card(child:ListTile(title:Text((r['employee_name']??'').toString()),subtitle:Text((r['month']??'').toString()),trailing:Text('₹'+((r['amount'] as num?)?.toStringAsFixed(2)??'0.00')))))]);
+ }));
+}
+class BusinessActivityTimelineScreen extends StatelessWidget {
+ final bool hindi; const BusinessActivityTimelineScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'बिजनेस एक्टिविटी टाइमलाइन':'Business Activity Timeline')),body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getBusinessActivity(),builder:(context,snap){
+ if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load business activity'));
+ final rows=snap.data!;return ListView(padding:const EdgeInsets.all(14),children:[_InsightTile(label:hindi?'कुल गतिविधियाँ':'Total activities',value:rows.length.toString(),icon:Icons.timeline_outlined),if(rows.isEmpty)Padding(padding:const EdgeInsets.all(20),child:Text(hindi?'अभी कोई गतिविधि दर्ज नहीं है।':'No business activity recorded yet.')),...rows.map((r){final d=DateTime.tryParse((r['activity_at']??'').toString());final date=d==null?'':d.toLocal().toString().substring(0,16);final kind=(r['kind']??'').toString();return Card(child:ListTile(leading:const Icon(Icons.circle,color:Color(0xFF2563A6),size:12),title:Text((r['title']??'').toString()),subtitle:Text(kind+' • '+date),trailing:Text(kind=='Stock movement'?'0':'₹'+((r['amount'] as num?)?.toStringAsFixed(2)??'0.00'),style:const TextStyle(fontWeight:FontWeight.w700))));})]);
+ }));
+}
+
 class _DashboardScreenState extends State<DashboardScreen> {
   int tab = 0;
   final Color blue = const Color(0xFF1769C2);
@@ -3196,6 +3234,9 @@ void _showMore(bool hi) {
       (hi ? 'स्टॉक मूवमेंट इनसाइट्स' : 'Stock Movement Insights', hi ? 'स्टॉक में जोड़े और घटाए गए यूनिट' : 'Units added and reduced over time', Icons.swap_vert_circle_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीद ऑर्डर इनसाइट्स' : 'Purchase Order Insights', hi ? 'पेंडिंग और प्राप्त ऑर्डर का सार' : 'Pending and received order summary', Icons.assignment_turned_in_outlined, const Color(0xFF2563A6)),
       (hi ? 'कर्मचारी अटेंडेंस इनसाइट्स' : 'Employee Attendance Insights', hi ? 'कर्मचारियों की उपस्थिति का सार' : 'Attendance summary by employee', Icons.fact_check_outlined, const Color(0xFF16865A)),
+      (hi ? 'सप्लायर पेमेंट इनसाइट्स' : 'Supplier Payment Insights', hi ? 'सप्लायर को किए गए भुगतान का विश्लेषण' : 'Analyze supplier payments', Icons.payments_outlined, const Color(0xFF16865A)),
+      (hi ? 'सैलरी पेमेंट इनसाइट्स' : 'Salary Payment Insights', hi ? 'कर्मचारियों की सैलरी का विश्लेषण' : 'Analyze salary payments', Icons.account_balance_wallet_outlined, const Color(0xFFD18A18)),
+      (hi ? 'बिजनेस एक्टिविटी टाइमलाइन' : 'Business Activity Timeline', hi ? 'कारोबार की हाल की गतिविधियाँ' : 'Recent business activity in one timeline', Icons.timeline_outlined, const Color(0xFF2563A6)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -3293,6 +3334,12 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => PurchaseOrderInsightsScreen(hindi: hi)));
                           } else if (name == (hi ? 'कर्मचारी अटेंडेंस इनसाइट्स' : 'Employee Attendance Insights')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeAttendanceInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'सप्लायर पेमेंट इनसाइट्स' : 'Supplier Payment Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SupplierPaymentInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'सैलरी पेमेंट इनसाइट्स' : 'Salary Payment Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SalaryPaymentInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'बिजनेस एक्टिविटी टाइमलाइन' : 'Business Activity Timeline')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessActivityTimelineScreen(hindi: hi)));
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
                           } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
