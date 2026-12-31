@@ -18,14 +18,45 @@ class BusinessDatabase {
   BusinessDatabase._();
   static final instance = BusinessDatabase._();
   Database? _database;
+  Database? _registry;
+  String _activeBusinessId = 'default';
+
+  String get activeBusinessId => _activeBusinessId;
 
   Future<void> open() async {
     if (_database != null) return;
     final root = await getDatabasesPath();
-    _database = await openDatabase(
-      p.join(root, 'bharat_business_saathi.db'),
-      version: 14,
+    _registry = await openDatabase(p.join(root, 'bbs_registry.db'), version: 1,
       onCreate: (db, version) async {
+        await db.execute('CREATE TABLE managed_businesses (id TEXT PRIMARY KEY, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE registry_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      });
+    // Keep the original database untouched as the first business so existing records remain safe.
+    final legacy = await _openBusinessFile(p.join(root, 'bharat_business_saathi.db'));
+    final existing = await _registry!.query('managed_businesses', where: 'id = ?', whereArgs: ['default']);
+    if (existing.isEmpty) {
+      final profile = await legacy.query('business_profile', where: 'id = 1', limit: 1);
+      final name = profile.isNotEmpty ? (profile.first['name']?.toString() ?? 'My Business') : 'My Business';
+      await _registry!.insert('managed_businesses', {'id':'default','name':name.isEmpty?'My Business':name,'business_type':profile.isNotEmpty?profile.first['type']?.toString():'','created_at':DateTime.now().toIso8601String()});
+    }
+    final setting = await _registry!.query('registry_settings', where: 'key = ?', whereArgs: ['active_business_id'], limit: 1);
+    _activeBusinessId = setting.isEmpty ? 'default' : (setting.first['value']?.toString() ?? 'default');
+    if (_activeBusinessId == 'default') {
+      _database = legacy;
+    } else {
+      await legacy.close();
+      final row = await _registry!.query('managed_businesses', where: 'id = ?', whereArgs: [_activeBusinessId], limit: 1);
+      if (row.isEmpty) {
+        _activeBusinessId = 'default';
+        _database = await _openBusinessFile(p.join(root, 'bharat_business_saathi.db'));
+      } else {
+        _database = await _openBusinessFile(p.join(root, 'bbs_business_$_activeBusinessId.db'));
+      }
+    }
+  }
+
+  Future<Database> _openBusinessFile(String path) => openDatabase(path, version: 14,
+    onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
         await db.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL, kind TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0)');
@@ -43,8 +74,8 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE competitor_observations (id INTEGER PRIMARY KEY AUTOINCREMENT, competitor TEXT NOT NULL, item_name TEXT NOT NULL, category TEXT, market_price REAL NOT NULL, note TEXT, observed_at TEXT NOT NULL)');
-      },
-      onUpgrade: (db, oldVersion, newVersion) async {
+    },
+    onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         }
@@ -72,8 +103,34 @@ class BusinessDatabase {
         if (oldVersion < 12) { await db.execute('ALTER TABLE transactions ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0'); await db.execute('CREATE TABLE IF NOT EXISTS transaction_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_id INTEGER NOT NULL, action TEXT NOT NULL, old_title TEXT, new_title TEXT, old_amount REAL, new_amount REAL, old_phone TEXT, new_phone TEXT, reason TEXT, changed_at TEXT NOT NULL)'); }
         if (oldVersion < 13) await db.execute('ALTER TABLE invoices ADD COLUMN phone TEXT');
         if (oldVersion < 14) await db.execute('CREATE TABLE IF NOT EXISTS competitor_observations (id INTEGER PRIMARY KEY AUTOINCREMENT, competitor TEXT NOT NULL, item_name TEXT NOT NULL, category TEXT, market_price REAL NOT NULL, note TEXT, observed_at TEXT NOT NULL)');
-      },
-    );
+    });
+
+  Future<List<Map<String, Object?>>> getManagedBusinesses() async =>
+      _registry!.query('managed_businesses', orderBy: 'created_at ASC');
+
+  Future<void> createManagedBusiness(String name, String type) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) throw ArgumentError('Business name is required.');
+    final id = 'biz_${DateTime.now().microsecondsSinceEpoch}';
+    await _registry!.insert('managed_businesses', {'id':id,'name':cleanName,'business_type':type.trim(),'created_at':DateTime.now().toIso8601String()});
+    final root = await getDatabasesPath();
+    final db = await _openBusinessFile(p.join(root, 'bbs_business_$id.db'));
+    await db.insert('business_profile', {'id':1,'name':cleanName,'type':type.trim(),'phone':'','email':'','address':'','gstin':''}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.close();
+  }
+
+  Future<void> switchManagedBusiness(String id) async {
+    if (_registry == null) throw StateError('Business registry is not ready.');
+    final rows = await _registry!.query('managed_businesses', where:'id = ?', whereArgs:[id], limit:1);
+    if (rows.isEmpty) throw ArgumentError('Business not found.');
+    if (_activeBusinessId == id && _database != null) return;
+    await _database?.close();
+    final root = await getDatabasesPath();
+    _database = id == 'default'
+      ? await _openBusinessFile(p.join(root, 'bharat_business_saathi.db'))
+      : await _openBusinessFile(p.join(root, 'bbs_business_$id.db'));
+    _activeBusinessId = id;
+    await _registry!.insert('registry_settings', {'key':'active_business_id','value':id}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<int> addCustomer(String name, String phone) async {
