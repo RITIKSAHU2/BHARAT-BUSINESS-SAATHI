@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:path/path.dart' as p;
@@ -21,7 +22,7 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -34,6 +35,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE salary_records (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL)');
         await db.execute('CREATE TABLE business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
+        await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -50,6 +52,7 @@ class BusinessDatabase {
           await db.execute('CREATE TABLE IF NOT EXISTS attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL)');
         }
         if (oldVersion < 5) await db.execute('CREATE TABLE IF NOT EXISTS business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
+        if (oldVersion < 6) await db.execute('CREATE TABLE IF NOT EXISTS invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
       },
     );
   }
@@ -111,6 +114,13 @@ class BusinessDatabase {
   Future<void> saveBusinessProfile({required String name, required String type, required String phone, required String email, required String address, required String gstin}) async {
     await _database!.insert('business_profile', {'id': 1, 'name': name.trim(), 'type': type.trim(), 'phone': phone.trim(), 'email': email.trim(), 'address': address.trim(), 'gstin': gstin.trim()}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
+  Future<int> addInvoice(String invoiceNo, String customer, String description, double amount, double paid) => _database!.insert('invoices', {'invoice_no': invoiceNo.trim(), 'customer': customer.trim(), 'description': description.trim(), 'amount': amount, 'paid': paid, 'created_at': DateTime.now().toIso8601String()});
+  Future<List<Map<String, Object?>>> getInvoices({String? customer}) async {
+    if (customer == null || customer.isEmpty) return _database!.query('invoices', orderBy: 'created_at DESC');
+    return _database!.query('invoices', where: 'customer = ?', whereArgs: [customer], orderBy: 'created_at DESC');
+  }
+  Future<int> updateInvoicePaid(int id, double paid) => _database!.update('invoices', {'paid': paid}, where: 'id = ?', whereArgs: [id]);
+
   Future<List<Map<String, Object?>>> getEmployees() => _database!.query('employees', orderBy: 'name COLLATE NOCASE ASC');
   Future<int> addEmployee(String name, String role, String phone, double salary) => _database!.insert('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary, 'created_at': DateTime.now().toIso8601String()});
   Future<int> recordSalary(int id, String name, double amount, String month) => _database!.insert('salary_records', {'employee_id': id, 'employee_name': name, 'amount': amount, 'month': month, 'paid_at': DateTime.now().toIso8601String()});
@@ -919,6 +929,151 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
   }
 }
 
+
+class InvoiceCenterScreen extends StatefulWidget {
+  final bool hindi;
+  final String? customer;
+  const InvoiceCenterScreen({super.key, required this.hindi, this.customer});
+  @override
+  State<InvoiceCenterScreen> createState() => _InvoiceCenterScreenState();
+}
+
+class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
+  late Future<List<Map<String, Object?>>> invoices;
+  @override
+  void initState() { super.initState(); reload(); }
+  void reload() => invoices = BusinessDatabase.instance.getInvoices(customer: widget.customer);
+  Future<void> addInvoice() async {
+    final no = TextEditingController(text: 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}');
+    final customer = TextEditingController(text: widget.customer ?? '');
+    final desc = TextEditingController();
+    final amount = TextEditingController();
+    final paid = TextEditingController(text: '0');
+    final hi = widget.hindi;
+    final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+      title: Text(hi ? 'नया इनवॉइस' : 'New invoice'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: no, decoration: InputDecoration(labelText: hi ? 'इनवॉइस नंबर' : 'Invoice number')),
+        TextField(controller: customer, decoration: InputDecoration(labelText: hi ? 'ग्राहक का नाम' : 'Customer name')),
+        TextField(controller: desc, decoration: InputDecoration(labelText: hi ? 'विवरण / आइटम' : 'Description / item')),
+        TextField(controller: amount, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'कुल राशि ₹' : 'Total amount ₹')),
+        TextField(controller: paid, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'प्राप्त राशि ₹' : 'Amount received ₹')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: Text(hi ? 'रद्द' : 'Cancel')), FilledButton(onPressed: () {
+        final total = double.tryParse(amount.text) ?? 0, received = double.tryParse(paid.text) ?? 0;
+        if (no.text.trim().isEmpty || customer.text.trim().isEmpty || desc.text.trim().isEmpty || total <= 0 || received < 0 || received > total) return;
+        Navigator.pop(d, true);
+      }, child: Text(hi ? 'सेव करें' : 'Save'))],
+    ));
+    if (ok == true) {
+      await BusinessDatabase.instance.addInvoice(no.text, customer.text, desc.text, double.parse(amount.text), double.parse(paid.text));
+      if (mounted) setState(reload);
+    }
+    no.dispose(); customer.dispose(); desc.dispose(); amount.dispose(); paid.dispose();
+  }
+  Future<void> markPaid(Map<String, Object?> row) async {
+    final total = (row['amount'] as num).toDouble();
+    final controller = TextEditingController(text: total.toStringAsFixed(0));
+    final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+      title: Text(widget.hindi ? 'प्राप्त भुगतान अपडेट करें' : 'Update received payment'),
+      content: TextField(controller: controller, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: widget.hindi ? 'कुल प्राप्त राशि ₹' : 'Total received ₹')),
+      actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: Text(widget.hindi ? 'रद्द' : 'Cancel')), FilledButton(onPressed: () {
+        final v = double.tryParse(controller.text) ?? -1;
+        if (v < 0 || v > total) return;
+        Navigator.pop(d, true);
+      }, child: Text(widget.hindi ? 'अपडेट' : 'Update'))],
+    ));
+    if (ok == true) {
+      await BusinessDatabase.instance.updateInvoicePaid(row['id'] as int, double.parse(controller.text));
+      if (mounted) setState(reload);
+    }
+    controller.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.customer == null ? (hi ? 'बिलिंग और इनवॉइस' : 'Billing & Invoices') : (hi ? 'ग्राहक स्टेटमेंट' : 'Customer statement'))),
+      floatingActionButton: widget.customer == null ? FloatingActionButton.extended(onPressed: addInvoice, icon: const Icon(Icons.add), label: Text(hi ? 'नया बिल' : 'New bill')) : null,
+      body: FutureBuilder<List<Map<String, Object?>>>(future: invoices, builder: (context, snap) {
+        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        final rows = snap.data!;
+        final total = rows.fold<double>(0, (v, r) => v + (r['amount'] as num).toDouble());
+        final paid = rows.fold<double>(0, (v, r) => v + (r['paid'] as num).toDouble());
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+            _sum(hi ? 'कुल बिल' : 'Billed', total), _sum(hi ? 'प्राप्त' : 'Received', paid), _sum(hi ? 'बाकी' : 'Due', total-paid),
+          ]))),
+          const SizedBox(height: 10),
+          if (rows.isEmpty) Padding(padding: const EdgeInsets.all(28), child: Text(hi ? 'अभी कोई इनवॉइस नहीं है। + बटन से पहला बिल बनाएँ।' : 'No invoices yet. Create your first bill with the + button.')),
+          ...rows.map((r) {
+            final due = (r['amount'] as num).toDouble() - (r['paid'] as num).toDouble();
+            return Card(child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.receipt_long_outlined)),
+              title: Text('${r['invoice_no']} • ${r['customer']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${r['description']}\n₹${(r['amount'] as num).toStringAsFixed(2)}  |  ${hi ? 'बाकी' : 'Due'}: ₹${due.toStringAsFixed(2)}'),
+              isThreeLine: true,
+              trailing: due > 0 ? IconButton(tooltip: hi ? 'भुगतान अपडेट करें' : 'Update payment', onPressed: () => markPaid(r), icon: const Icon(Icons.payments_outlined, color: Colors.green)) : const Icon(Icons.check_circle, color: Colors.green),
+            ));
+          }),
+        ]);
+      }),
+    );
+  }
+  Widget _sum(String label, double value) => Column(children: [Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)), const SizedBox(height: 4), Text('₹${value.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))]);
+}
+
+class BusinessReportsScreen extends StatelessWidget {
+  final bool hindi;
+  const BusinessReportsScreen({super.key, required this.hindi});
+  Future<String> _csv() async {
+    final db = BusinessDatabase.instance;
+    final invoices = await db.getInvoices();
+    final tx = await db.getTransactions();
+    final purchases = await db.getPurchases();
+    final expenses = await db.getExpenses();
+    final b = StringBuffer('Type,Reference,Description,Amount,Received,Date\n');
+    for (final r in invoices) { b.writeln('Invoice,"${r['invoice_no']}","${r['customer']} - ${r['description']}",${r['amount']},${r['paid']},"${r['created_at']}"'); }
+    for (final r in tx) { b.writeln('Transaction,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
+    for (final r in purchases) { b.writeln('Purchase,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
+    for (final r in expenses) { b.writeln('Expense,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
+    return b.toString();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final hi = hindi;
+    return Scaffold(appBar: AppBar(title: Text(hi ? 'बिजनेस रिपोर्ट' : 'Business reports')), body: FutureBuilder<List<dynamic>>(
+      future: Future.wait([BusinessDatabase.instance.getTransactions(), BusinessDatabase.instance.getPurchases(), BusinessDatabase.instance.getExpenses(), BusinessDatabase.instance.getInvoices()]),
+      builder: (context, snap) {
+        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        final tx = snap.data![0] as List<Map<String,Object?>>, purchases = snap.data![1] as List<Map<String,Object?>>, expenses = snap.data![2] as List<Map<String,Object?>>, invoices = snap.data![3] as List<Map<String,Object?>>;
+        double sum(List<Map<String,Object?>> rows, String key) => rows.fold(0, (v,r) => v + ((r[key] as num?)?.toDouble() ?? 0));
+        final sales = sum(tx.where((r) => r['kind'] == 'sale').toList(), 'amount');
+        final payments = sum(tx.where((r) => r['kind'] == 'payment').toList(), 'amount');
+        final purchaseTotal = sum(purchases, 'amount'), expenseTotal = sum(expenses, 'amount');
+        final billed = sum(invoices, 'amount'), due = invoices.fold<double>(0, (v,r) => v + ((r['amount'] as num).toDouble() - (r['paid'] as num).toDouble()));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Text(hi ? 'आपके सेव किए गए रिकॉर्ड का सार' : 'Summary of your saved records', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+          const SizedBox(height: 12),
+          _report(hi ? 'बिक्री' : 'Sales', sales), _report(hi ? 'पेमेंट रिकॉर्ड' : 'Payment records', payments),
+          _report(hi ? 'खरीद' : 'Purchases', purchaseTotal), _report(hi ? 'खर्च' : 'Expenses', expenseTotal),
+          _report(hi ? 'कुल इनवॉइस' : 'Total invoiced', billed), _report(hi ? 'इनवॉइस बकाया' : 'Invoice due', due),
+          const SizedBox(height: 12),
+          Card(child: ListTile(leading: const Icon(Icons.file_download_outlined), title: Text(hi ? 'CSV डेटा एक्सपोर्ट' : 'Export data as CSV'), subtitle: Text(hi ? 'रिकॉर्ड कॉपी करके शीट में सेव करें' : 'Copy records and save in a spreadsheet'), onTap: () async {
+            final data = await _csv();
+            if (!context.mounted) return;
+            await showDialog<void>(context: context, builder: (d) => AlertDialog(title: Text(hi ? 'CSV डेटा तैयार है' : 'CSV data ready'), content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: SelectableText(data, style: const TextStyle(fontSize: 11)))), actions: [
+              TextButton(onPressed: () { Navigator.pop(d); }, child: Text(hi ? 'बंद करें' : 'Close')),
+              FilledButton.icon(onPressed: () { Clipboard.setData(ClipboardData(text: data)); Navigator.pop(d); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(hi ? 'CSV कॉपी हो गया' : 'CSV copied'))); }, icon: const Icon(Icons.copy), label: Text(hi ? 'कॉपी करें' : 'Copy')),
+            ]));
+          })),
+        ]);
+      },
+    ));
+  }
+  Widget _report(String label, double value) => Card(child: ListTile(leading: const Icon(Icons.analytics_outlined, color: Color(0xFF1769C2)), title: Text(label), trailing: Text('₹${value.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800))));
+}
+
 class DashboardScreen extends StatefulWidget {
   final bool hindi;
   const DashboardScreen({super.key, required this.hindi});
@@ -1148,7 +1303,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onTap: () {
                           Navigator.pop(sheetContext);
                           final name = item.$1;
-                          if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
+                          if (name == (hi ? 'बिलिंग' : 'Billing')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi)));\n                          } else if (name == (hi ? 'रिपोर्ट' : 'Reports')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessReportsScreen(hindi: hi)));\n                          } else if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SuppliersScreen(hindi: hi)));
                           } else if (name == (hi ? 'खरीदारी' : 'Purchases')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(hindi: hi, mode: 'purchase')));
