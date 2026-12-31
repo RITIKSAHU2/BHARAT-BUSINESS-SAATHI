@@ -18,6 +18,12 @@ shutil.copy2(splash_source, res / "drawable-nodpi" / "bbs_splash_screen.jpg")
 for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
     target = res / f"mipmap-{density}"
     target.mkdir(parents=True, exist_ok=True)
+    # Remove Flutter's generated PNGs first; Android treats same-name PNG/JPG
+    # files as duplicate resources even when their extensions differ.
+    for generated in ("ic_launcher.png", "ic_launcher_round.png"):
+        stale = target / generated
+        if stale.exists():
+            stale.unlink()
     shutil.copy2(icon_source, target / "ic_launcher.jpg")
     shutil.copy2(icon_source, target / "ic_launcher_round.jpg")
 
@@ -42,14 +48,17 @@ for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
 
 # Full approved portrait artwork for the native launch screen. No baked-in loading label.
 (res / "drawable").mkdir(parents=True, exist_ok=True)
-(res / "drawable" / "launch_background.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+launch_xml = """<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@android:color/white"/>
     <item>
         <bitmap android:src="@drawable/bbs_splash_screen" android:gravity="fill"/>
     </item>
 </layer-list>
-""", encoding="utf-8")
+"""
+(res / "drawable" / "launch_background.xml").write_text(launch_xml, encoding="utf-8")
+(res / "drawable-v21").mkdir(parents=True, exist_ok=True)
+(res / "drawable-v21" / "launch_background.xml").write_text(launch_xml, encoding="utf-8")
 
 manifest = root / "AndroidManifest.xml"
 if not manifest.is_file():
