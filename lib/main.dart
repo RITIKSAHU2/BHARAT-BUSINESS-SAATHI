@@ -22,7 +22,7 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 7,
+      version: 8,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -36,6 +36,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL)');
         await db.execute('CREATE TABLE business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, discount REAL NOT NULL DEFAULT 0, tax_rate REAL NOT NULL DEFAULT 0, tax_amount REAL NOT NULL DEFAULT 0)');
+        await db.execute('CREATE TABLE supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -58,6 +59,7 @@ class BusinessDatabase {
           await db.execute('ALTER TABLE invoices ADD COLUMN tax_rate REAL NOT NULL DEFAULT 0');
           await db.execute('ALTER TABLE invoices ADD COLUMN tax_amount REAL NOT NULL DEFAULT 0');
         }
+        if (oldVersion < 8) await db.execute('CREATE TABLE IF NOT EXISTS supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
       },
     );
   }
@@ -119,18 +121,38 @@ class BusinessDatabase {
   Future<void> saveBusinessProfile({required String name, required String type, required String phone, required String email, required String address, required String gstin}) async {
     await _database!.insert('business_profile', {'id': 1, 'name': name.trim(), 'type': type.trim(), 'phone': phone.trim(), 'email': email.trim(), 'address': address.trim(), 'gstin': gstin.trim()}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
-  Future<int> addInvoice(String invoiceNo, String customer, String description, double amount, double paid, {double discount = 0, double taxRate = 0, double taxAmount = 0}) => _database!.insert('invoices', {'invoice_no': invoiceNo.trim(), 'customer': customer.trim(), 'description': description.trim(), 'amount': amount, 'paid': paid, 'discount': discount, 'tax_rate': taxRate, 'tax_amount': taxAmount, 'created_at': DateTime.now().toIso8601String()});
+  Future<int> addInvoice(String invoiceNo, String customer, String description, double amount, double paid, {double discount = 0, double taxRate = 0, double taxAmount = 0}) async {
+    final id = await _database!.insert('invoices', {'invoice_no': invoiceNo.trim(), 'customer': customer.trim(), 'description': description.trim(), 'amount': amount, 'paid': paid, 'discount': discount, 'tax_rate': taxRate, 'tax_amount': taxAmount, 'created_at': DateTime.now().toIso8601String()});
+    await _syncCustomerBalance(customer.trim());
+    return id;
+  }
+  Future<void> _syncCustomerBalance(String customer) async {
+    await _database!.rawUpdate('UPDATE customers SET balance = (SELECT COALESCE(SUM(amount - paid), 0) FROM invoices WHERE customer = ?) WHERE name = ?', [customer, customer]);
+  }
   Future<List<Map<String, Object?>>> getInvoices({String? customer}) async {
     if (customer == null || customer.isEmpty) return _database!.query('invoices', orderBy: 'created_at DESC');
     return _database!.query('invoices', where: 'customer = ?', whereArgs: [customer], orderBy: 'created_at DESC');
   }
-  Future<int> updateInvoicePaid(int id, double paid) => _database!.update('invoices', {'paid': paid}, where: 'id = ?', whereArgs: [id]);
+  Future<int> updateInvoicePaid(int id, double paid) async {
+    final rows = await _database!.query('invoices', columns: ['customer'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return 0;
+    final count = await _database!.update('invoices', {'paid': paid}, where: 'id = ?', whereArgs: [id]);
+    await _syncCustomerBalance(rows.first['customer'] as String);
+    return count;
+  }
+  Future<List<Map<String, Object?>>> getSupplierPayments(String supplier) => _database!.query('supplier_payments', where: 'supplier = ?', whereArgs: [supplier], orderBy: 'paid_at DESC');
+  Future<int> addSupplierPayment(String supplier, double amount, String note) => _database!.insert('supplier_payments', {'supplier': supplier.trim(), 'amount': amount, 'note': note.trim(), 'paid_at': DateTime.now().toIso8601String()});
 
   Future<List<Map<String, Object?>>> getEmployees() => _database!.query('employees', orderBy: 'name COLLATE NOCASE ASC');
   Future<int> addEmployee(String name, String role, String phone, double salary) => _database!.insert('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary, 'created_at': DateTime.now().toIso8601String()});
   Future<int> recordSalary(int id, String name, double amount, String month) => _database!.insert('salary_records', {'employee_id': id, 'employee_name': name, 'amount': amount, 'month': month, 'paid_at': DateTime.now().toIso8601String()});
   Future<List<Map<String, Object?>>> getSalaryRecords() => _database!.query('salary_records', orderBy: 'paid_at DESC');
-  Future<int> markAttendance(int id, String name, String day, String status) => _database!.insert('attendance', {'employee_id': id, 'employee_name': name, 'day': day, 'status': status});
+  Future<int> markAttendance(int id, String name, String day, String status) async {
+    await _database!.delete('attendance', where: 'employee_id = ? AND day = ?', whereArgs: [id, day]);
+    return _database!.insert('attendance', {'employee_id': id, 'employee_name': name, 'day': day, 'status': status});
+  }
+  Future<int> updateEmployee(int id, String name, String role, String phone, double salary) => _database!.update('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary}, where: 'id = ?', whereArgs: [id]);
+  Future<int> deleteEmployee(int id) => _database!.delete('employees', where: 'id = ?', whereArgs: [id]);
   Future<List<Map<String, Object?>>> getAttendance() => _database!.query('attendance', orderBy: 'day DESC');
 }
 
@@ -672,6 +694,8 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
             leading: const CircleAvatar(child: Icon(Icons.local_shipping_outlined)),
             title: Text(r['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text((r['phone'] as String?)?.isNotEmpty == true ? r['phone'] as String : (hi ? 'फोन नंबर नहीं जोड़ा' : 'No phone added')),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SupplierStatementScreen(hindi: hi, supplier: r['name'] as String))),
+            trailing: const Icon(Icons.chevron_right),
           ));
         });
       }),
@@ -856,6 +880,36 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
     name.dispose(); role.dispose(); phone.dispose(); pay.dispose();
     if (mounted) setState(_reload);
   }
+
+  Future<void> _editEmployee(Map<String, Object?> e) async {
+    final name = TextEditingController(text: e['name'] as String? ?? '');
+    final role = TextEditingController(text: e['role'] as String? ?? '');
+    final phone = TextEditingController(text: e['phone'] as String? ?? '');
+    final pay = TextEditingController(text: (e['monthly_salary'] as num? ?? 0).toString());
+    final hi = widget.hindi;
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(hi ? 'कर्मचारी जानकारी बदलें' : 'Edit employee'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: InputDecoration(labelText: hi ? 'नाम' : 'Name')),
+        TextField(controller: role, decoration: InputDecoration(labelText: hi ? 'पद / काम' : 'Role')),
+        TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: hi ? 'मोबाइल' : 'Phone')),
+        TextField(controller: pay, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'मासिक वेतन ₹' : 'Monthly salary ₹')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(hi ? 'रद्द' : 'Cancel')), FilledButton(onPressed: () { final v=double.tryParse(pay.text); if(name.text.trim().isNotEmpty && v!=null && v>=0) Navigator.pop(ctx,true); }, child: Text(hi ? 'सेव' : 'Save'))],
+    ));
+    if (ok == true) await BusinessDatabase.instance.updateEmployee(e['id'] as int,name.text,role.text,phone.text,double.parse(pay.text));
+    name.dispose(); role.dispose(); phone.dispose(); pay.dispose();
+    if (mounted) setState(_reload);
+  }
+  Future<void> _deleteEmployee(Map<String, Object?> e) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(widget.hindi ? 'कर्मचारी हटाएँ?' : 'Delete employee?'),
+      content: Text(widget.hindi ? 'पुराने सैलरी और उपस्थिति रिकॉर्ड बने रहेंगे।' : 'Existing salary and attendance history will be kept.'),
+      actions: [TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(widget.hindi?'रद्द':'Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(widget.hindi?'हटाएँ':'Delete'))],
+    ));
+    if (ok == true) await BusinessDatabase.instance.deleteEmployee(e['id'] as int);
+    if (mounted) setState(_reload);
+  }
   Future<void> _recordSalary(Map<String, Object?> e) async {
     final amount = TextEditingController(text: (e['monthly_salary'] as num? ?? 0).toString());
     final month = TextEditingController(text: DateTime.now().toIso8601String().substring(0, 7));
@@ -907,9 +961,11 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
               leading: const CircleAvatar(child: Icon(Icons.badge_outlined)),
               title: Text(e['name'] as String),
               subtitle: Text('${e['role'] ?? ''} • ₹${(e['monthly_salary'] as num).toStringAsFixed(0)} / month'),
-              trailing: PopupMenuButton<String>(onSelected: (v) { if (v == 'salary') _recordSalary(e); if (v == 'attendance') _markAttendance(e); }, itemBuilder: (_) => [
+              trailing: PopupMenuButton<String>(onSelected: (v) { if (v == 'salary') _recordSalary(e); if (v == 'attendance') _markAttendance(e); if (v == 'edit') _editEmployee(e); if (v == 'delete') _deleteEmployee(e); }, itemBuilder: (_) => [
                 PopupMenuItem(value: 'salary', child: Text(hi ? 'सैलरी दर्ज करें' : 'Record salary')),
                 PopupMenuItem(value: 'attendance', child: Text(hi ? 'उपस्थिति दर्ज करें' : 'Mark attendance')),
+                PopupMenuItem(value: 'edit', child: Text(hi ? 'कर्मचारी एडिट करें' : 'Edit employee')),
+                PopupMenuItem(value: 'delete', child: Text(hi ? 'कर्मचारी हटाएँ' : 'Delete employee')),
               ]),
             ))),
           ]);
@@ -935,6 +991,57 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
   }
 }
 
+
+
+class SupplierStatementScreen extends StatefulWidget {
+  final bool hindi;
+  final String supplier;
+  const SupplierStatementScreen({super.key, required this.hindi, required this.supplier});
+  @override
+  State<SupplierStatementScreen> createState() => _SupplierStatementScreenState();
+}
+class _SupplierStatementScreenState extends State<SupplierStatementScreen> {
+  late Future<List<dynamic>> data;
+  @override
+  void initState(){super.initState();reload();}
+  void reload(){data=Future.wait([BusinessDatabase.instance.getPurchases(),BusinessDatabase.instance.getSupplierPayments(widget.supplier)]);}
+  Future<void> addPayment() async {
+    final amount=TextEditingController(),note=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(
+      title:Text(widget.hindi?'सप्लायर भुगतान दर्ज करें':'Record supplier payment'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:widget.hindi?'भुगतान राशि ₹':'Payment amount ₹')),
+        TextField(controller:note,decoration:InputDecoration(labelText:widget.hindi?'नोट (वैकल्पिक)':'Note (optional)')),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:Text(widget.hindi?'रद्द':'Cancel')),FilledButton(onPressed:(){final v=double.tryParse(amount.text);if(v!=null&&v>0)Navigator.pop(d,true);},child:Text(widget.hindi?'सेव':'Save'))],
+    ));
+    if(ok==true) await BusinessDatabase.instance.addSupplierPayment(widget.supplier,double.parse(amount.text),note.text);
+    amount.dispose();note.dispose();if(mounted)setState(reload);
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.hindi?'सप्लायर स्टेटमेंट':'Supplier statement')),
+    floatingActionButton:FloatingActionButton.extended(onPressed:addPayment,icon:const Icon(Icons.payments_outlined),label:Text(widget.hindi?'भुगतान जोड़ें':'Add payment')),
+    body:FutureBuilder<List<dynamic>>(future:data,builder:(context,snap){
+      if(!snap.hasData)return const Center(child:CircularProgressIndicator());
+      final allPurchases=snap.data![0] as List<Map<String,Object?>>, payments=snap.data![1] as List<Map<String,Object?>>;
+      final purchases=allPurchases.where((r)=>(r['supplier'] as String? ?? '').trim().toLowerCase()==widget.supplier.trim().toLowerCase()).toList();
+      final bought=purchases.fold<double>(0,(v,r)=>v+(r['amount'] as num).toDouble());
+      final paid=payments.fold<double>(0,(v,r)=>v+(r['amount'] as num).toDouble());
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        Card(child:Padding(padding:const EdgeInsets.all(16),child:Row(mainAxisAlignment:MainAxisAlignment.spaceAround,children:[
+          _supplierSum(widget.hindi?'खरीद':'Purchases',bought),_supplierSum(widget.hindi?'भुगतान':'Paid',paid),_supplierSum(widget.hindi?'बाकी':'Payable',bought-paid),
+        ]))),
+        const SizedBox(height:10),
+        Text(widget.hindi?'खरीद रिकॉर्ड':'Purchase records',style:const TextStyle(fontWeight:FontWeight.bold)),
+        ...purchases.map((r)=>Card(child:ListTile(title:Text(r['title'] as String),subtitle:Text(r['created_at'] as String),trailing:Text('₹${(r['amount'] as num).toStringAsFixed(2)}')))),
+        Text(widget.hindi?'भुगतान इतिहास':'Payment history',style:const TextStyle(fontWeight:FontWeight.bold)),
+        ...payments.map((r)=>Card(child:ListTile(leading:const Icon(Icons.payments_outlined),title:Text('₹${(r['amount'] as num).toStringAsFixed(2)}'),subtitle:Text('${r['paid_at']} • ${r['note'] ?? ''}')))),
+      ]);
+    }),
+  );
+  Widget _supplierSum(String label,double value)=>Column(children:[Text(label,style:const TextStyle(color:Colors.grey,fontSize:11)),Text('₹${value.toStringAsFixed(0)}',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:15))]);
+}
 
 class InvoiceCenterScreen extends StatefulWidget {
   final bool hindi;
