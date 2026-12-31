@@ -5,10 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  await BusinessDatabase.instance.open();
   runApp(const BharatBusinessSaathiApp());
 }
 
@@ -209,6 +207,29 @@ class BharatBusinessSaathiApp extends StatefulWidget {
 class _BharatBusinessSaathiAppState extends State<BharatBusinessSaathiApp> {
   bool hindi = true;
   ThemeMode themeMode = ThemeMode.light;
+  late Future<void> _startup;
+  final DateTime _startupStartedAt = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _startup = _initializeApp();
+  }
+
+  Future<void> _initializeApp() async {
+    await Firebase.initializeApp();
+    await BusinessDatabase.instance.open();
+    final elapsed = DateTime.now().difference(_startupStartedAt);
+    if (elapsed < const Duration(milliseconds: 1500)) {
+      await Future<void>.delayed(const Duration(milliseconds: 1500) - elapsed);
+    }
+  }
+
+  void _retryStartup() {
+    setState(() {
+      _startup = _initializeApp();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -229,23 +250,107 @@ class _BharatBusinessSaathiAppState extends State<BharatBusinessSaathiApp> {
         colorScheme: ColorScheme.fromSeed(seedColor: blue, brightness: Brightness.dark),
         cardTheme: CardThemeData(elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
       ),
-      home: StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.authStateChanges(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
+      home: FutureBuilder<void>(
+        future: _startup,
+        builder: (context, startupSnapshot) {
+          if (startupSnapshot.connectionState != ConnectionState.done) {
+            return const SplashLoadingScreen();
+          }
+          if (startupSnapshot.hasError) {
+            return SplashLoadingScreen(
+              error: 'ऐप शुरू नहीं हो पाया। कृपया दोबारा कोशिश करें।',
+              onRetry: _retryStartup,
             );
           }
-          if (snapshot.data != null) {
-            return DashboardScreen(hindi: hindi);
-          }
-          return LoginScreen(
-            hindi: hindi,
-            onLanguageChanged: (value) => setState(() => hindi = value),
-            onThemeChanged: (value) => setState(() => themeMode = value),
+          return StreamBuilder<User?>(
+            stream: FirebaseAuth.instance.authStateChanges(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const SplashLoadingScreen();
+              }
+              if (snapshot.data != null) {
+                return DashboardScreen(hindi: hindi);
+              }
+              return LoginScreen(
+                hindi: hindi,
+                onLanguageChanged: (value) => setState(() => hindi = value),
+                onThemeChanged: (value) => setState(() => themeMode = value),
+              );
+            },
           );
         },
+      ),
+    );
+  }
+}
+
+
+class SplashLoadingScreen extends StatelessWidget {
+  final String? error;
+  final VoidCallback? onRetry;
+
+  const SplashLoadingScreen({super.key, this.error, this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SizedBox.expand(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/branding/bbs_splash_screen.jpg',
+              fit: BoxFit.cover,
+              alignment: Alignment.center,
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 48,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (error == null)
+                      const SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3,
+                          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1769C2)),
+                        ),
+                      )
+                    else ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 28),
+                        child: Text(
+                          'ऐप शुरू करने में समस्या आई।',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Color(0xFF17365D), fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(onPressed: onRetry, child: const Text('दोबारा कोशिश करें')),
+                    ],
+                    if (error == null) ...[
+                      const SizedBox(height: 9),
+                      const Text(
+                        'Loading...',
+                        style: TextStyle(
+                          color: Color(0xFF1769C2),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
