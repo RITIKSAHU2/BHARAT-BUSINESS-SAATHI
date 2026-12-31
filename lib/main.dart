@@ -773,6 +773,150 @@ class _PaymentDetailScreenState extends State<PaymentDetailScreen>{
  }
 }
 
+
+class SmartPaymentDashboardScreen extends StatefulWidget {
+  final bool hindi;
+  const SmartPaymentDashboardScreen({super.key, required this.hindi});
+  @override
+  State<SmartPaymentDashboardScreen> createState() => _SmartPaymentDashboardScreenState();
+}
+
+class _SmartPaymentDashboardScreenState extends State<SmartPaymentDashboardScreen> {
+  late Future<List<dynamic>> data;
+  @override
+  void initState() { super.initState(); data = load(); }
+  Future<List<dynamic>> load() => Future.wait([
+    BusinessDatabase.instance.getTransactions(),
+    BusinessDatabase.instance.getInvoices(),
+  ]);
+  Future<void> refresh() async { setState(() => data = load()); await data; }
+  double total(List<Map<String,Object?>> rows, String kind) =>
+    rows.where((r) => r['kind'] == kind).fold<double>(0, (v,r) => v + ((r['amount'] as num?)?.toDouble() ?? 0));
+  String money(double v) => '₹${v.toStringAsFixed(2)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'स्मार्ट पेमेंट डैशबोर्ड' : 'Smart Payment Dashboard')),
+      body: FutureBuilder<List<dynamic>>(
+        future: data,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snap.hasError || !snap.hasData) return Center(child: Text(hi ? 'पेमेंट डेटा लोड नहीं हुआ।' : 'Could not load payment data.'));
+          final tx = snap.data![0] as List<Map<String,Object?>>;
+          final invoices = snap.data![1] as List<Map<String,Object?>>;
+          final received = total(tx, 'payment_in');
+          final paid = total(tx, 'payment_out');
+          final dueInvoices = invoices.where((r) {
+            final amount = (r['amount'] as num?)?.toDouble() ?? 0;
+            final got = (r['paid'] as num?)?.toDouble() ?? 0;
+            return amount - got > 0.009;
+          }).toList();
+          final due = dueInvoices.fold<double>(0, (v,r) => v + (((r['amount'] as num?)?.toDouble() ?? 0) - ((r['paid'] as num?)?.toDouble() ?? 0)).clamp(0, double.infinity).toDouble());
+          final now = DateTime.now();
+          final weekStart = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6));
+          final recentIn = tx.where((r) {
+            final d = DateTime.tryParse(r['created_at']?.toString() ?? '');
+            return r['kind'] == 'payment_in' && d != null && !d.isBefore(weekStart) && !d.isAfter(now);
+          }).fold<double>(0, (v,r) => v + ((r['amount'] as num?)?.toDouble() ?? 0));
+          final recentOut = tx.where((r) {
+            final d = DateTime.tryParse(r['created_at']?.toString() ?? '');
+            return r['kind'] == 'payment_out' && d != null && !d.isBefore(weekStart) && !d.isAfter(now);
+          }).fold<double>(0, (v,r) => v + ((r['amount'] as num?)?.toDouble() ?? 0));
+          final alerts = <String>[
+            if (due > 0) hi ? 'ग्राहकों से ${money(due)} इनवॉइस बकाया है। बकाया सूची देखकर फॉलो-अप करें।' : '${money(due)} is pending on customer invoices. Review the due list and follow up.',
+            if (recentOut > recentIn && recentOut > 0) hi ? 'पिछले 7 दिनों में दर्ज भुगतान, प्राप्त पेमेंट से ${money(recentOut-recentIn)} अधिक है। रिकॉर्ड जाँचें।' : 'Recorded outgoing payments exceeded receipts by ${money(recentOut-recentIn)} over the last 7 days. Review the entries.',
+            if (recentIn == 0 && recentOut == 0) hi ? 'पिछले 7 दिनों में कोई पेमेंट एंट्री नहीं मिली। जरूरत हो तो रिकॉर्ड अपडेट करें।' : 'No payment entries were found in the last 7 days. Update records if needed.',
+            if (due <= 0 && recentOut <= recentIn && (recentIn > 0 || recentOut > 0)) hi ? 'मौजूदा पेमेंट रिकॉर्ड में कोई बड़ी चेतावनी नहीं मिली।' : 'No major payment warning was found in the current records.',
+          ];
+          final recent = [...tx]..sort((a,b) => (b['created_at'] as String).compareTo(a['created_at'] as String));
+          return RefreshIndicator(
+            onRefresh: refresh,
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [Color(0xFF1769C2), Color(0xFF0B3B73)]),
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(hi ? 'पेमेंट की स्थिति' : 'Payment position', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                  const SizedBox(height: 7),
+                  Text(money(received-paid), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900)),
+                  Text(hi ? 'प्राप्त पेमेंट − किए गए पेमेंट' : 'Received payments − outgoing payments', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: _paymentMetric(hi ? 'प्राप्त पेमेंट' : 'Received', money(received), Icons.call_received, const Color(0xFF16865A))),
+                const SizedBox(width: 9),
+                Expanded(child: _paymentMetric(hi ? 'किए गए पेमेंट' : 'Paid out', money(paid), Icons.call_made, const Color(0xFFDC654D))),
+              ]),
+              const SizedBox(height: 9),
+              Row(children: [
+                Expanded(child: _paymentMetric(hi ? 'इनवॉइस बकाया' : 'Invoice due', money(due), Icons.pending_actions, const Color(0xFFD18A18))),
+                const SizedBox(width: 9),
+                Expanded(child: _paymentMetric(hi ? 'बकाया इनवॉइस' : 'Unpaid invoices', '${dueInvoices.length}', Icons.receipt_long_outlined, const Color(0xFF7655B5))),
+              ]),
+              const SizedBox(height: 18),
+              Text(hi ? 'स्मार्ट पेमेंट अलर्ट' : 'Smart payment alerts', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 7),
+              ...alerts.map((a) => Card(child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.lightbulb_outline, color: Color(0xFFB7791F)),
+                title: Text(a, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              ))),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(child: Text(hi ? 'बकाया इनवॉइस' : 'Outstanding invoices', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
+                Text('${dueInvoices.length}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1769C2))),
+              ]),
+              if (dueInvoices.isEmpty)
+                Padding(padding: const EdgeInsets.all(14), child: Text(hi ? 'कोई बकाया इनवॉइस नहीं है।' : 'No outstanding invoices.'))
+              else ...dueInvoices.take(8).map((r) {
+                final amount = (r['amount'] as num?)?.toDouble() ?? 0;
+                final got = (r['paid'] as num?)?.toDouble() ?? 0;
+                return Card(child: ListTile(
+                  leading: const Icon(Icons.receipt_long_outlined, color: Color(0xFFD18A18)),
+                  title: Text('${r['customer']}'),
+                  subtitle: Text('${r['invoice_no']} • ${hi ? 'कुल' : 'Total'} ${money(amount)} • ${hi ? 'जमा' : 'Paid'} ${money(got)}'),
+                  trailing: Text(money((amount-got).clamp(0,double.infinity).toDouble()), style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w800)),
+                ));
+              }),
+              const SizedBox(height: 14),
+              Text(hi ? 'हाल की पेमेंट एंट्री' : 'Recent payment entries', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+              if (recent.isEmpty) Padding(padding: const EdgeInsets.all(14), child: Text(hi ? 'अभी पेमेंट एंट्री नहीं है।' : 'No payment entries yet.'))
+              else ...recent.take(8).map((r) {
+                final outgoing = r['kind'] == 'payment_out';
+                final amount = (r['amount'] as num?)?.toDouble() ?? 0;
+                return Card(child: ListTile(
+                  leading: Icon(outgoing ? Icons.call_made : Icons.call_received, color: outgoing ? Colors.red : Colors.green),
+                  title: Text('${r['title']}'),
+                  subtitle: Text((r['created_at'] as String).replaceFirst('T',' ').split('.').first),
+                  trailing: Text('${outgoing ? '−' : '+'}${money(amount)}', style: TextStyle(fontWeight: FontWeight.bold, color: outgoing ? Colors.red : Colors.green)),
+                ));
+              }),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _paymentMetric(String label, String value, IconData icon, Color color) => Card(
+    margin: EdgeInsets.zero,
+    child: Padding(padding: const EdgeInsets.all(13), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, color: color),
+      const SizedBox(height: 9),
+      Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 3),
+      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+    ])),
+  );
+}
+
+
 class ProductsScreen extends StatefulWidget {
   final bool hindi;
   const ProductsScreen({super.key, required this.hindi});
@@ -2146,6 +2290,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _showMore(bool hi) {
     final items = <(String, String, IconData, Color)>[
       (hi ? 'पेमेंट बाकी' : 'Payments Due', hi ? 'ग्राहकों से लेना बाकी' : 'Outstanding customer invoices', Icons.pending_actions_outlined, const Color(0xFFD97706)),
+      (hi ? 'स्मार्ट पेमेंट डैशबोर्ड' : 'Smart Payment Dashboard', hi ? 'प्राप्त, किए गए पेमेंट और बकाया का विश्लेषण' : 'Received, outgoing and due payment insights', Icons.account_balance_wallet_rounded, const Color(0xFF16865A)),
       (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
@@ -2196,6 +2341,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           final name = item.$1;
                           if (name == (hi ? 'पेमेंट बाकी' : 'Payments Due')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi, dueOnly: true)));
+                          } else if (name == (hi ? 'स्मार्ट पेमेंट डैशबोर्ड' : 'Smart Payment Dashboard')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartPaymentDashboardScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
