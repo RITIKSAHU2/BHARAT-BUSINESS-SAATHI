@@ -246,10 +246,47 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _sendOtp() async {
     final raw = input.text.trim().replaceAll(' ', '').replaceAll('-', '');
     final digits = raw.startsWith('+91') ? raw.substring(3) : (raw.startsWith('91') && raw.length == 12 ? raw.substring(2) : raw);
-    if (!RegExp(r'^\\d{10}
+    if (!RegExp(r'^\d{10}$').hasMatch(digits)) {
+      setState(() => errorText = widget.hindi ? 'सही 10 अंकों का भारतीय मोबाइल नंबर भरें।' : 'Enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    final phone = '+91$digits';
+    setState(() { busy = true; errorText = null; });
+    try {
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: phone,
+        timeout: const Duration(seconds: 60),
+        forceResendingToken: resendToken,
+        verificationCompleted: (credential) async {
+          try {
+            await FirebaseAuth.instance.signInWithCredential(credential);
+            if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)));
+          } on FirebaseAuthException catch (e) {
+            if (mounted) setState(() => errorText = _authError(e));
+          } catch (e) {
+            if (mounted) setState(() => errorText = e.toString());
+          }
+        },
+        verificationFailed: (e) {
+          if (mounted) setState(() { busy = false; errorText = _authError(e); });
+        },
+        codeSent: (id, token) {
+          if (mounted) setState(() { verificationId = id; resendToken = token; codeSent = true; busy = false; otp.clear(); });
+        },
+        codeAutoRetrievalTimeout: (id) {
+          verificationId = id;
+          if (mounted) setState(() => busy = false);
+        },
+      );
+    } on FirebaseAuthException catch (e) {
+      if (mounted) setState(() { busy = false; errorText = _authError(e); });
+    } catch (e) {
+      if (mounted) setState(() { busy = false; errorText = widget.hindi ? 'OTP अनुरोध पूरा नहीं हुआ। इंटरनेट जाँचकर बाद में कोशिश करें।' : 'Could not request OTP. Check your internet and try later.'; });
+    }
+  }
 
   Future<void> _verifyOtp() async {
-    if (verificationId == null || otp.text.trim().length < 6) {
+    if (verificationId == null || otp.text.trim().length != 6) {
       setState(() => errorText = widget.hindi ? '6 अंकों का OTP भरें।' : 'Enter the 6-digit OTP.');
       return;
     }
@@ -261,6 +298,8 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)));
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => errorText = _authError(e));
+    } catch (e) {
+      if (mounted) setState(() => errorText = e.toString());
     } finally {
       if (mounted) setState(() => busy = false);
     }
