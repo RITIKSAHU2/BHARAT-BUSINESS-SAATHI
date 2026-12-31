@@ -20,7 +20,7 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 12,
+      version: 13,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -35,7 +35,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE salary_records (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL)');
         await db.execute('CREATE TABLE business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
-        await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, discount REAL NOT NULL DEFAULT 0, tax_rate REAL NOT NULL DEFAULT 0, tax_amount REAL NOT NULL DEFAULT 0)');
+        await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, discount REAL NOT NULL DEFAULT 0, tax_rate REAL NOT NULL DEFAULT 0, tax_amount REAL NOT NULL DEFAULT 0, phone TEXT)');
         await db.execute('CREATE TABLE supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
       },
@@ -65,6 +65,7 @@ class BusinessDatabase {
         if (oldVersion < 10) await db.execute('CREATE TABLE IF NOT EXISTS purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
         if (oldVersion < 11) await db.execute('ALTER TABLE transactions ADD COLUMN phone TEXT');
         if (oldVersion < 12) { await db.execute('ALTER TABLE transactions ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0'); await db.execute('CREATE TABLE IF NOT EXISTS transaction_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_id INTEGER NOT NULL, action TEXT NOT NULL, old_title TEXT, new_title TEXT, old_amount REAL, new_amount REAL, old_phone TEXT, new_phone TEXT, reason TEXT, changed_at TEXT NOT NULL)'); }
+        if (oldVersion < 13) await db.execute('ALTER TABLE invoices ADD COLUMN phone TEXT');
       },
     );
   }
@@ -163,8 +164,8 @@ class BusinessDatabase {
   Future<void> saveBusinessProfile({required String name, required String type, required String phone, required String email, required String address, required String gstin}) async {
     await _database!.insert('business_profile', {'id': 1, 'name': name.trim(), 'type': type.trim(), 'phone': phone.trim(), 'email': email.trim(), 'address': address.trim(), 'gstin': gstin.trim()}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
-  Future<int> addInvoice(String invoiceNo, String customer, String description, double amount, double paid, {double discount = 0, double taxRate = 0, double taxAmount = 0}) async {
-    final id = await _database!.insert('invoices', {'invoice_no': invoiceNo.trim(), 'customer': customer.trim(), 'description': description.trim(), 'amount': amount, 'paid': paid, 'discount': discount, 'tax_rate': taxRate, 'tax_amount': taxAmount, 'created_at': DateTime.now().toIso8601String()});
+  Future<int> addInvoice(String invoiceNo, String customer, String description, double amount, double paid, {String phone = '', double discount = 0, double taxRate = 0, double taxAmount = 0}) async {
+    final id = await _database!.insert('invoices', {'invoice_no': invoiceNo.trim(), 'customer': customer.trim(), 'description': description.trim(), 'amount': amount, 'paid': paid, 'phone': phone.trim(), 'discount': discount, 'tax_rate': taxRate, 'tax_amount': taxAmount, 'created_at': DateTime.now().toIso8601String()});
     await _syncCustomerBalance(customer.trim());
     return id;
   }
@@ -1465,37 +1466,86 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
   Future<void> addInvoice() async {
     final no = TextEditingController(text: 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}');
     final customer = TextEditingController(text: widget.customer ?? '');
-    final desc = TextEditingController();
-    final amount = TextEditingController();
+    final phone = TextEditingController();
+    final item = TextEditingController();
+    final quantity = TextEditingController(text: '1');
+    final rate = TextEditingController();
     final paid = TextEditingController(text: '0');
     final discount = TextEditingController(text: '0');
     final tax = TextEditingController(text: '0');
     final hi = widget.hindi;
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
-      title: Text(hi ? 'नया इनवॉइस' : 'New invoice'),
+      title: Text(hi ? 'नया बिल बनाएँ' : 'Create new bill'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: no, decoration: InputDecoration(labelText: hi ? 'इनवॉइस नंबर' : 'Invoice number')),
         TextField(controller: customer, decoration: InputDecoration(labelText: hi ? 'ग्राहक का नाम' : 'Customer name')),
-        TextField(controller: desc, decoration: InputDecoration(labelText: hi ? 'विवरण / आइटम' : 'Description / item')),
-        TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'आइटम राशि (टैक्स से पहले) ₹' : 'Subtotal before tax ₹')),
+        TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: hi ? 'मोबाइल नंबर (वैकल्पिक)' : 'Mobile number (optional)')),
+        const SizedBox(height: 8),
+        Align(alignment: Alignment.centerLeft, child: Text(hi ? 'आइटम की जानकारी' : 'Item details', style: const TextStyle(fontWeight: FontWeight.bold))),
+        TextField(controller: item, decoration: InputDecoration(labelText: hi ? 'प्रोडक्ट / सर्विस का नाम' : 'Product / service name')),
+        TextField(controller: quantity, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'क्वांटिटी' : 'Quantity')),
+        TextField(controller: rate, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'एक आइटम की कीमत ₹' : 'Price per item ₹')),
         TextField(controller: discount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'डिस्काउंट %' : 'Discount %')),
         TextField(controller: tax, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'GST / टैक्स %' : 'GST / tax %')),
-        TextField(controller: paid, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'प्राप्त राशि ₹' : 'Amount received ₹')),
+        TextField(controller: paid, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'अभी प्राप्त राशि ₹' : 'Amount received now ₹')),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: Text(hi ? 'रद्द' : 'Cancel')), FilledButton(onPressed: () {
-        final base = double.tryParse(amount.text) ?? 0, received = double.tryParse(paid.text) ?? 0, disc = double.tryParse(discount.text) ?? -1, rate = double.tryParse(tax.text) ?? -1;
-        final taxable = base * (1 - disc / 100), total = taxable * (1 + rate / 100);
-        if (no.text.trim().isEmpty || customer.text.trim().isEmpty || desc.text.trim().isEmpty || base <= 0 || disc < 0 || disc > 100 || rate < 0 || rate > 100 || received < 0 || received > total) return;
-        Navigator.pop(d, true);
-      }, child: Text(hi ? 'सेव करें' : 'Save'))],
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(hi ? 'रद्द' : 'Cancel')),
+        FilledButton(onPressed: () {
+          final q = int.tryParse(quantity.text) ?? 0;
+          final unit = double.tryParse(rate.text) ?? 0;
+          final received = double.tryParse(paid.text) ?? -1;
+          final disc = double.tryParse(discount.text) ?? -1;
+          final taxRate = double.tryParse(tax.text) ?? -1;
+          final subtotal = q * unit;
+          final total = subtotal * (1 - disc / 100) * (1 + taxRate / 100);
+          if (no.text.trim().isEmpty || customer.text.trim().isEmpty || item.text.trim().isEmpty ||
+              q <= 0 || unit <= 0 || disc < 0 || disc > 100 || taxRate < 0 || taxRate > 100 ||
+              received < 0 || received > total || phone.text.trim().isNotEmpty && phone.text.trim().length < 10) return;
+          Navigator.pop(d, true);
+        }, child: Text(hi ? 'बिल सेव करें' : 'Save bill')),
+      ],
     ));
     if (ok == true) {
-      final base = double.parse(amount.text), disc = double.parse(discount.text), rate = double.parse(tax.text);
-      final taxable = base * (1 - disc / 100), taxAmount = taxable * rate / 100, total = taxable + taxAmount;
-      await BusinessDatabase.instance.addInvoice(no.text, customer.text, desc.text, total, double.parse(paid.text), discount: base * disc / 100, taxRate: rate, taxAmount: taxAmount);
+      final q = int.parse(quantity.text);
+      final unit = double.parse(rate.text);
+      final subtotal = q * unit;
+      final disc = double.parse(discount.text);
+      final taxRate = double.parse(tax.text);
+      final discountAmount = subtotal * disc / 100;
+      final taxable = subtotal - discountAmount;
+      final taxAmount = taxable * taxRate / 100;
+      final total = taxable + taxAmount;
+      final description = '${item.text.trim()} × $q @ ₹${unit.toStringAsFixed(2)}';
+      await BusinessDatabase.instance.addInvoice(no.text, customer.text, description, total, double.parse(paid.text),
+        phone: phone.text, discount: discountAmount, taxRate: taxRate, taxAmount: taxAmount);
       if (mounted) setState(reload);
     }
-    no.dispose(); customer.dispose(); desc.dispose(); amount.dispose(); paid.dispose(); discount.dispose(); tax.dispose();
+    no.dispose(); customer.dispose(); phone.dispose(); item.dispose(); quantity.dispose();
+    rate.dispose(); paid.dispose(); discount.dispose(); tax.dispose();
+  }
+  void showInvoiceDetails(Map<String, Object?> row) {
+    final total = (row['amount'] as num).toDouble();
+    final received = (row['paid'] as num).toDouble();
+    final due = total - received;
+    final hi = widget.hindi;
+    showDialog<void>(context: context, builder: (d) => AlertDialog(
+      title: Text('${hi ? 'बिल विवरण' : 'Invoice details'} • ${row['invoice_no']}'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${hi ? 'ग्राहक' : 'Customer'}: ${row['customer']}'),
+        if ((row['phone'] as String?)?.isNotEmpty == true) Text('${hi ? 'मोबाइल' : 'Mobile'}: ${row['phone']}'),
+        const SizedBox(height: 8),
+        Text('${hi ? 'आइटम' : 'Item'}: ${row['description']}'),
+        const Divider(),
+        Text('${hi ? 'कुल बिल' : 'Bill total'}: ₹${total.toStringAsFixed(2)}'),
+        Text('${hi ? 'प्राप्त' : 'Received'}: ₹${received.toStringAsFixed(2)}'),
+        Text('${hi ? 'बाकी' : 'Due'}: ₹${due.toStringAsFixed(2)}'),
+        const SizedBox(height: 8),
+        Text(due <= 0 ? (hi ? 'स्थिति: पूरा भुगतान' : 'Status: Paid') : received > 0 ? (hi ? 'स्थिति: आंशिक भुगतान' : 'Status: Partially paid') : (hi ? 'स्थिति: भुगतान बाकी' : 'Status: Unpaid'),
+          style: TextStyle(fontWeight: FontWeight.bold, color: due <= 0 ? Colors.green : Colors.orange)),
+      ]),
+      actions: [FilledButton(onPressed: () => Navigator.pop(d), child: Text(hi ? 'बंद करें' : 'Close'))],
+    ));
   }
   Future<void> markPaid(Map<String, Object?> row) async {
     final total = (row['amount'] as num).toDouble();
@@ -1541,6 +1591,7 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
               subtitle: Text('${r['description']}\n₹${(r['amount'] as num).toStringAsFixed(2)}  |  ${hi ? 'बाकी' : 'Due'}: ₹${due.toStringAsFixed(2)}'),
               isThreeLine: true,
               trailing: due > 0 ? IconButton(tooltip: hi ? 'भुगतान अपडेट करें' : 'Update payment', onPressed: () => markPaid(r), icon: const Icon(Icons.payments_outlined, color: Colors.green)) : const Icon(Icons.check_circle, color: Colors.green),
+              onTap: () => showInvoiceDetails(r),
             ));
           }),
         ]);
