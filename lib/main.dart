@@ -220,8 +220,8 @@ class _BharatBusinessSaathiAppState extends State<BharatBusinessSaathiApp> {
     await Firebase.initializeApp();
     await BusinessDatabase.instance.open();
     final elapsed = DateTime.now().difference(_startupStartedAt);
-    if (elapsed < const Duration(milliseconds: 1500)) {
-      await Future<void>.delayed(const Duration(milliseconds: 1500) - elapsed);
+    if (elapsed < const Duration(seconds: 4)) {
+      await Future<void>.delayed(const Duration(seconds: 4) - elapsed);
     }
   }
 
