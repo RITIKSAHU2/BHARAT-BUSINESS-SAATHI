@@ -236,10 +236,23 @@ class _BharatBusinessSaathiAppState extends State<BharatBusinessSaathiApp> {
         colorScheme: ColorScheme.fromSeed(seedColor: blue, brightness: Brightness.dark),
         cardTheme: CardThemeData(elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
       ),
-      home: LoginScreen(
-        hindi: hindi,
-        onLanguageChanged: (value) => setState(() => hindi = value),
-        onThemeChanged: (value) => setState(() => themeMode = value),
+      home: StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          if (snapshot.data != null) {
+            return DashboardScreen(hindi: hindi);
+          }
+          return LoginScreen(
+            hindi: hindi,
+            onLanguageChanged: (value) => setState(() => hindi = value),
+            onThemeChanged: (value) => setState(() => themeMode = value),
+          );
+        },
       ),
     );
   }
