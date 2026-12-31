@@ -22,6 +22,8 @@ jobs:
           cache: true
       - name: Generate Android platform files
         run: flutter create --platforms=android --org app.ritikappstudio .
+      - name: Apply app icon and splash branding
+        run: python3 tool/configure_branding.py
       - name: Configure Firebase Android Gradle plugin
         run: |
           python3 - <<'PY'
