@@ -1587,7 +1587,7 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
           )),
           pw.Spacer(),
           pw.Divider(),
-          pw.Text('Generated using Bharat Business Saathi', style: pw.TextStyle(fontSize: 9, color: PdfColor.grey)),
+          pw.Text('Generated using Bharat Business Saathi', style: pw.TextStyle(fontSize: 9, color: PdfColor.fromInt(0xFF808080))),
         ],
       ),
     ));
