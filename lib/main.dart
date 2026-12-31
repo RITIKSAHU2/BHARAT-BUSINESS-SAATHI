@@ -729,7 +729,7 @@ class _PaymentDetailScreenState extends State<PaymentDetailScreen> {
         Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(entry['title'] as String, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
-          Text('\${outgoing ? '−' : '+'}₹\${(entry['amount'] as num).toStringAsFixed(2)}', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: outgoing ? Colors.red : Colors.green)),
+          Text('${outgoing ? '−' : '+'}₹${(entry['amount'] as num).toStringAsFixed(2)}', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: outgoing ? Colors.red : Colors.green)),
           const SizedBox(height: 12),
           if ((entry['phone'] as String?)?.isNotEmpty == true) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.phone_outlined), title: Text(entry['phone'] as String)),
           ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.calendar_today_outlined), title: Text(created)),
@@ -757,9 +757,9 @@ class _PaymentDetailScreenState extends State<PaymentDetailScreen> {
               leading: Icon(action == 'DELETE' ? Icons.delete_outline : Icons.edit_outlined, color: action == 'DELETE' ? Colors.red : Colors.blue),
               title: Text(action == 'DELETE' ? (hi ? 'रिकॉर्ड हटाया गया' : 'Record deleted') : (hi ? 'रिकॉर्ड बदला गया' : 'Record edited')),
               subtitle: Text([
-                if (oldAmount != null) '₹$oldAmount → \${newAmount == null ? '—' : '₹$newAmount'}',
-                if ((log['old_title'] as String?) != (log['new_title'] as String?)) '\${log['old_title']} → \${log['new_title'] ?? '—'}',
-                if ((log['reason'] as String?)?.isNotEmpty == true) '\${hi ? 'कारण' : 'Reason'}: \${log['reason']}',
+                if (oldAmount != null) '₹$oldAmount → ${newAmount == null ? '—' : '₹$newAmount'}',
+                if ((log['old_title'] as String?) != (log['new_title'] as String?)) '${log['old_title']} → ${log['new_title'] ?? '—'}',
+                if ((log['reason'] as String?)?.isNotEmpty == true) '${hi ? 'कारण' : 'Reason'}: ${log['reason']}',
                 when,
               ].join('\n')),
             ));
