@@ -21,16 +21,24 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
         await db.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0)');
+        await db.execute('CREATE TABLE suppliers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE purchases (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, supplier TEXT, quantity INTEGER NOT NULL DEFAULT 0, amount REAL NOT NULL, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, category TEXT NOT NULL, amount REAL NOT NULL, created_at TEXT NOT NULL)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
+        }
+        if (oldVersion < 3) {
+          await db.execute('CREATE TABLE IF NOT EXISTS suppliers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL)');
+          await db.execute('CREATE TABLE IF NOT EXISTS purchases (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, supplier TEXT, quantity INTEGER NOT NULL DEFAULT 0, amount REAL NOT NULL, created_at TEXT NOT NULL)');
+          await db.execute('CREATE TABLE IF NOT EXISTS expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, category TEXT NOT NULL, amount REAL NOT NULL, created_at TEXT NOT NULL)');
         }
       },
     );
@@ -59,6 +67,32 @@ class BusinessDatabase {
     }
     return _database!.query('transactions', where: 'kind = ?', whereArgs: [kind], orderBy: 'created_at DESC');
   }
+
+  Future<List<Map<String, Object?>>> getProducts() => _database!.query('products', orderBy: 'name COLLATE NOCASE ASC');
+  Future<int> addProduct(String name, int quantity, double price) => _database!.insert('products', {'name': name.trim(), 'quantity': quantity, 'price': price});
+  Future<int> updateProduct(int id, String name, int quantity, double price) => _database!.update('products', {'name': name.trim(), 'quantity': quantity, 'price': price}, where: 'id = ?', whereArgs: [id]);
+  Future<int> deleteProduct(int id) => _database!.delete('products', where: 'id = ?', whereArgs: [id]);
+
+  Future<List<Map<String, Object?>>> getSuppliers() => _database!.query('suppliers', orderBy: 'name COLLATE NOCASE ASC');
+  Future<int> addSupplier(String name, String phone) => _database!.insert('suppliers', {'name': name.trim(), 'phone': phone.trim(), 'created_at': DateTime.now().toIso8601String()});
+
+  Future<List<Map<String, Object?>>> getPurchases() => _database!.query('purchases', orderBy: 'created_at DESC');
+  Future<int> addPurchase(String title, String supplier, int quantity, double amount) async {
+    return _database!.transaction((txn) async {
+      final id = await txn.insert('purchases', {'title': title.trim(), 'supplier': supplier.trim(), 'quantity': quantity, 'amount': amount, 'created_at': DateTime.now().toIso8601String()});
+      if (title.trim().isNotEmpty && quantity > 0) {
+        final found = await txn.query('products', where: 'name = ?', whereArgs: [title.trim()], limit: 1);
+        if (found.isNotEmpty) {
+          final current = (found.first['quantity'] as num?)?.toInt() ?? 0;
+          await txn.update('products', {'quantity': current + quantity}, where: 'id = ?', whereArgs: [found.first['id']]);
+        }
+      }
+      return id;
+    });
+  }
+
+  Future<List<Map<String, Object?>>> getExpenses() => _database!.query('expenses', orderBy: 'created_at DESC');
+  Future<int> addExpense(String title, String category, double amount) => _database!.insert('expenses', {'title': title.trim(), 'category': category.trim(), 'amount': amount, 'created_at': DateTime.now().toIso8601String()});
 }
 
 class BharatBusinessSaathiApp extends StatefulWidget {
@@ -450,6 +484,246 @@ class _TransactionManagerScreenState extends State<TransactionManagerScreen> {
   }
 }
 
+
+class ProductsScreen extends StatefulWidget {
+  final bool hindi;
+  const ProductsScreen({super.key, required this.hindi});
+  @override
+  State<ProductsScreen> createState() => _ProductsScreenState();
+}
+
+class _ProductsScreenState extends State<ProductsScreen> {
+  late Future<List<Map<String, Object?>>> products;
+  @override
+  void initState() { super.initState(); products = BusinessDatabase.instance.getProducts(); }
+  void reload() => setState(() => products = BusinessDatabase.instance.getProducts());
+
+  Future<void> editProduct([Map<String, Object?>? row]) async {
+    final name = TextEditingController(text: row?['name'] as String? ?? '');
+    final qty = TextEditingController(text: row?['quantity']?.toString() ?? '0');
+    final price = TextEditingController(text: row?['price']?.toString() ?? '0');
+    final hi = widget.hindi;
+    final saved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(row == null ? (hi ? 'नया प्रोडक्ट' : 'Add product') : (hi ? 'प्रोडक्ट बदलें' : 'Edit product')),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: InputDecoration(labelText: hi ? 'प्रोडक्ट का नाम' : 'Product name')),
+        TextField(controller: qty, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'मात्रा' : 'Quantity')),
+        TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'कीमत (₹)' : 'Price (₹)')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () {
+          if (name.text.trim().isEmpty || (int.tryParse(qty.text) ?? -1) < 0 || (double.tryParse(price.text) ?? -1) < 0) return;
+          Navigator.pop(ctx, true);
+        }, child: Text(hi ? 'सेव करें' : 'Save')),
+      ],
+    ));
+    if (saved == true) {
+      final q = int.parse(qty.text.trim()); final p = double.parse(price.text.trim());
+      if (row == null) { await BusinessDatabase.instance.addProduct(name.text, q, p); }
+      else { await BusinessDatabase.instance.updateProduct(row['id'] as int, name.text, q, p); }
+      reload();
+    }
+    name.dispose(); qty.dispose(); price.dispose();
+  }
+
+  Future<void> removeProduct(int id) async {
+    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(widget.hindi ? 'प्रोडक्ट हटाएँ?' : 'Delete product?'),
+      content: Text(widget.hindi ? 'यह प्रोडक्ट सूची से हट जाएगा।' : 'This product will be removed from the list.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(widget.hindi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(widget.hindi ? 'हटाएँ' : 'Delete')),
+      ],
+    ));
+    if (yes == true) { await BusinessDatabase.instance.deleteProduct(id); reload(); }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'प्रोडक्ट और स्टॉक' : 'Products & Stock')),
+      body: FutureBuilder<List<Map<String, Object?>>>(future: products, builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError) return Center(child: Text('${snap.error}'));
+        final rows = snap.data ?? [];
+        final low = rows.where((r) => ((r['quantity'] as num?)?.toInt() ?? 0) <= 5).length;
+        return Column(children: [
+          Padding(padding: const EdgeInsets.all(14), child: Row(children: [
+            Expanded(child: _stockSummary(hi ? 'कुल प्रोडक्ट' : 'Products', rows.length.toString(), Icons.inventory_2_outlined, const Color(0xFF1769C2))),
+            const SizedBox(width: 10),
+            Expanded(child: _stockSummary(hi ? 'कम स्टॉक' : 'Low stock', low.toString(), Icons.warning_amber_rounded, const Color(0xFFD97706))),
+          ])),
+          Expanded(child: rows.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.inventory_2_outlined, size: 54, color: Color(0xFF8AA0B8)),
+            const SizedBox(height: 10),
+            Text(hi ? 'अभी कोई प्रोडक्ट नहीं है' : 'No products yet'),
+            Text(hi ? 'अपना पहला प्रोडक्ट जोड़ें।' : 'Add your first product.', style: const TextStyle(color: Color(0xFF718096))),
+          ])) : ListView.builder(padding: const EdgeInsets.fromLTRB(12, 0, 12, 80), itemCount: rows.length, itemBuilder: (context, i) {
+            final row = rows[i]; final q = (row['quantity'] as num).toInt();
+            return Card(child: ListTile(
+              leading: CircleAvatar(backgroundColor: const Color(0xFFEAF2FF), child: const Icon(Icons.inventory_2_outlined, color: Color(0xFF1769C2))),
+              title: Text(row['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${hi ? 'मात्रा' : 'Qty'}: $q  •  ₹${(row['price'] as num).toStringAsFixed(2)}'),
+              trailing: PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') editProduct(row); else removeProduct(row['id'] as int); }, itemBuilder: (_) => [
+                PopupMenuItem(value: 'edit', child: Text(hi ? 'बदलें' : 'Edit')),
+                PopupMenuItem(value: 'delete', child: Text(hi ? 'हटाएँ' : 'Delete')),
+              ]),
+            ));
+          })),
+        ]);
+      }),
+      floatingActionButton: FloatingActionButton.extended(onPressed: () => editProduct(), icon: const Icon(Icons.add), label: Text(hi ? 'प्रोडक्ट जोड़ें' : 'Add product')),
+    );
+  }
+
+  Widget _stockSummary(String label, String value, IconData icon, Color color) => Card(
+    child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, color: color), const SizedBox(height: 8),
+      Text(value, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
+      Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+    ])),
+  );
+}
+
+class SuppliersScreen extends StatefulWidget {
+  final bool hindi;
+  const SuppliersScreen({super.key, required this.hindi});
+  @override
+  State<SuppliersScreen> createState() => _SuppliersScreenState();
+}
+
+class _SuppliersScreenState extends State<SuppliersScreen> {
+  late Future<List<Map<String, Object?>>> suppliers;
+  @override
+  void initState() { super.initState(); suppliers = BusinessDatabase.instance.getSuppliers(); }
+  void reload() => setState(() => suppliers = BusinessDatabase.instance.getSuppliers());
+
+  Future<void> addSupplier() async {
+    final name = TextEditingController(); final phone = TextEditingController(); final hi = widget.hindi;
+    final saved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(hi ? 'सप्लायर जोड़ें' : 'Add supplier'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: InputDecoration(labelText: hi ? 'सप्लायर का नाम' : 'Supplier name')),
+        TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: hi ? 'मोबाइल नंबर' : 'Phone number')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () { if (name.text.trim().isNotEmpty) Navigator.pop(ctx, true); }, child: Text(hi ? 'सेव करें' : 'Save')),
+      ],
+    ));
+    if (saved == true) { await BusinessDatabase.instance.addSupplier(name.text, phone.text); reload(); }
+    name.dispose(); phone.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'सप्लायर' : 'Suppliers')),
+      body: FutureBuilder<List<Map<String, Object?>>>(future: suppliers, builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError) return Center(child: Text('${snap.error}'));
+        final rows = snap.data ?? [];
+        return rows.isEmpty ? Center(child: Text(hi ? 'अभी कोई सप्लायर नहीं है।' : 'No suppliers yet.')) : ListView.builder(padding: const EdgeInsets.all(12), itemCount: rows.length, itemBuilder: (context, i) {
+          final r = rows[i];
+          return Card(child: ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.local_shipping_outlined)),
+            title: Text(r['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text((r['phone'] as String?)?.isNotEmpty == true ? r['phone'] as String : (hi ? 'फोन नंबर नहीं जोड़ा' : 'No phone added')),
+          ));
+        });
+      }),
+      floatingActionButton: FloatingActionButton.extended(onPressed: addSupplier, icon: const Icon(Icons.add), label: Text(hi ? 'सप्लायर जोड़ें' : 'Add supplier')),
+    );
+  }
+}
+
+class LedgerScreen extends StatefulWidget {
+  final bool hindi;
+  final String mode;
+  const LedgerScreen({super.key, required this.hindi, required this.mode});
+  @override
+  State<LedgerScreen> createState() => _LedgerScreenState();
+}
+
+class _LedgerScreenState extends State<LedgerScreen> {
+  late Future<List<Map<String, Object?>>> records;
+  bool get purchase => widget.mode == 'purchase';
+  @override
+  void initState() { super.initState(); reload(); }
+  void reload() => setState(() => records = purchase ? BusinessDatabase.instance.getPurchases() : BusinessDatabase.instance.getExpenses());
+
+  Future<void> addRecord() async {
+    final title = TextEditingController(); final category = TextEditingController(); final supplier = TextEditingController();
+    final quantity = TextEditingController(text: '1'); final amount = TextEditingController();
+    final hi = widget.hindi;
+    final saved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(purchase ? (hi ? 'खरीद दर्ज करें' : 'Record purchase') : (hi ? 'खर्च दर्ज करें' : 'Add expense')),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: title, decoration: InputDecoration(labelText: purchase ? (hi ? 'प्रोडक्ट/विवरण' : 'Product/description') : (hi ? 'खर्च का विवरण' : 'Expense description'))),
+        if (purchase) ...[
+          TextField(controller: supplier, decoration: InputDecoration(labelText: hi ? 'सप्लायर' : 'Supplier')),
+          TextField(controller: quantity, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'मात्रा' : 'Quantity')),
+        ] else TextField(controller: category, decoration: InputDecoration(labelText: hi ? 'कैटेगरी' : 'Category')),
+        TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'कुल रकम (₹)' : 'Total amount (₹)')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () {
+          final a = double.tryParse(amount.text.trim()) ?? 0;
+          final q = int.tryParse(quantity.text.trim()) ?? 0;
+          if (title.text.trim().isNotEmpty && a > 0 && (!purchase || q > 0)) Navigator.pop(ctx, true);
+        }, child: Text(hi ? 'सेव करें' : 'Save')),
+      ],
+    ));
+    if (saved == true) {
+      final a = double.parse(amount.text.trim());
+      if (purchase) {
+        await BusinessDatabase.instance.addPurchase(title.text, supplier.text, int.parse(quantity.text.trim()), a);
+      } else {
+        await BusinessDatabase.instance.addExpense(title.text, category.text.trim().isEmpty ? (hi ? 'अन्य' : 'Other') : category.text, a);
+      }
+      reload();
+    }
+    title.dispose(); category.dispose(); supplier.dispose(); quantity.dispose(); amount.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(purchase ? (hi ? 'खरीदारी' : 'Purchases') : (hi ? 'खर्च' : 'Expenses'))),
+      body: FutureBuilder<List<Map<String, Object?>>>(future: records, builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError) return Center(child: Text('${snap.error}'));
+        final rows = snap.data ?? [];
+        final total = rows.fold<double>(0, (s, r) => s + ((r['amount'] as num?)?.toDouble() ?? 0));
+        return Column(children: [
+          Card(margin: const EdgeInsets.all(14), child: ListTile(
+            leading: Icon(purchase ? Icons.shopping_bag_outlined : Icons.money_off_csred_outlined, color: const Color(0xFF1769C2), size: 30),
+            title: Text(hi ? 'कुल रकम' : 'Total amount'),
+            subtitle: Text('${rows.length} ${hi ? 'रिकॉर्ड' : 'records'}'),
+            trailing: Text('₹${total.toStringAsFixed(2)}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF1769C2))),
+          )),
+          Expanded(child: rows.isEmpty ? Center(child: Text(purchase ? (hi ? 'अभी खरीद रिकॉर्ड नहीं है।' : 'No purchases yet.') : (hi ? 'अभी खर्च रिकॉर्ड नहीं है।' : 'No expenses yet.'))) : ListView.builder(padding: const EdgeInsets.all(12), itemCount: rows.length, itemBuilder: (context, i) {
+            final r = rows[i];
+            final detail = purchase ? '${r['supplier'] ?? ''} • Qty: ${r['quantity']}' : (r['category'] as String);
+            return Card(child: ListTile(
+              leading: CircleAvatar(child: Icon(purchase ? Icons.shopping_bag_outlined : Icons.receipt_long_outlined)),
+              title: Text(r['title'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(detail),
+              trailing: Text('₹${(r['amount'] as num).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            ));
+          })),
+        ]);
+      }),
+      floatingActionButton: FloatingActionButton.extended(onPressed: addRecord, icon: const Icon(Icons.add), label: Text(purchase ? (hi ? 'खरीद जोड़ें' : 'Add purchase') : (hi ? 'खर्च जोड़ें' : 'Add expense'))),
+    );
+  }
+}
+
 class DashboardScreen extends StatefulWidget {
   final bool hindi;
   const DashboardScreen({super.key, required this.hindi});
@@ -469,7 +743,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _home(hi),
       TransactionManagerScreen(hindi: hi, mode: 'sale'),
       TransactionManagerScreen(hindi: hi, mode: 'payment'),
-      _module(hi ? 'स्टॉक' : 'Stock', hi ? 'प्रोडक्ट, मात्रा और कम स्टॉक यहाँ मैनेज होगा।' : 'Manage products, quantities and low stock here.', Icons.inventory_2_outlined),
+      ProductsScreen(hindi: hi),
       CustomerManagerScreen(hindi: hi),
     ];
     return Scaffold(
@@ -643,6 +917,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'सैलरी' : 'Salary', hi ? 'वेतन रिकॉर्ड' : 'Salary records', Icons.payments_outlined, const Color(0xFFB45309)),
       (hi ? 'GST और टैक्स' : 'GST & Tax', hi ? 'टैक्स से जुड़ी जानकारी' : 'Tax-related information', Icons.account_balance_outlined, const Color(0xFF475569)),
       (hi ? 'AI Assistant' : 'AI Assistant', hi ? 'बिजनेस के लिए स्मार्ट मदद' : 'Smart help for your business', Icons.auto_awesome, const Color(0xFF7C3AED)),
+      (hi ? 'खर्च' : 'Expenses', hi ? 'खर्च और कैटेगरी रिकॉर्ड' : 'Track expenses by category', Icons.money_off_csred_outlined, const Color(0xFFB45309)),
       (hi ? 'सेटिंग्स' : 'Settings', hi ? 'ऐप और बिजनेस सेटिंग्स' : 'App and business settings', Icons.settings_outlined, const Color(0xFF2563A6)),
     ];
     showModalBottomSheet<void>(
@@ -676,7 +951,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         borderRadius: BorderRadius.circular(18),
                         onTap: () {
                           Navigator.pop(sheetContext);
-                          _notice('${item.$1} — ' + (hi ? 'यह सेक्शन अगले अपडेट में काम करेगा।' : 'This section will be enabled in a future update.'));
+                          final name = item.$1;
+                          if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SuppliersScreen(hindi: hi)));
+                          } else if (name == (hi ? 'खरीदारी' : 'Purchases')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(hindi: hi, mode: 'purchase')));
+                          } else if (name == (hi ? 'खर्च' : 'Expenses')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(hindi: hi, mode: 'expense')));
+                          } else {
+                            _notice('${item.$1} — ' + (hi ? 'यह सेक्शन अगले अपडेट में काम करेगा।' : 'This section will be enabled in a future update.'));
+                          }
                         },
                         child: Padding(
                           padding: const EdgeInsets.all(12),
