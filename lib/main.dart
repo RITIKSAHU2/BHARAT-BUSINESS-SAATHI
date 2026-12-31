@@ -22,11 +22,12 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 11,
+      version: 12,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
-        await db.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL, kind TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL, kind TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0)');
+        await db.execute('CREATE TABLE transaction_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_id INTEGER NOT NULL, action TEXT NOT NULL, old_title TEXT, new_title TEXT, old_amount REAL, new_amount REAL, old_phone TEXT, new_phone TEXT, reason TEXT, changed_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0)');
         await db.execute('CREATE TABLE stock_movements (id INTEGER PRIMARY KEY AUTOINCREMENT, product_name TEXT NOT NULL, change_qty INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE suppliers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL)');
@@ -65,6 +66,10 @@ class BusinessDatabase {
         if (oldVersion < 9) await db.execute('CREATE TABLE IF NOT EXISTS stock_movements (id INTEGER PRIMARY KEY AUTOINCREMENT, product_name TEXT NOT NULL, change_qty INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL)');
         if (oldVersion < 10) await db.execute('CREATE TABLE IF NOT EXISTS purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
         if (oldVersion < 11) await db.execute('ALTER TABLE transactions ADD COLUMN phone TEXT');
+        if (oldVersion < 12) {
+          await db.execute('ALTER TABLE transactions ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0');
+          await db.execute('CREATE TABLE IF NOT EXISTS transaction_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_id INTEGER NOT NULL, action TEXT NOT NULL, old_title TEXT, new_title TEXT, old_amount REAL, new_amount REAL, old_phone TEXT, new_phone TEXT, reason TEXT, changed_at TEXT NOT NULL)');
+        }
       },
     );
   }
@@ -88,11 +93,31 @@ class BusinessDatabase {
   }
 
   Future<List<Map<String, Object?>>> getTransactions({String? kind}) async {
-    if (kind == null) {
-      return _database!.query('transactions', orderBy: 'created_at DESC');
-    }
-    return _database!.query('transactions', where: 'kind = ?', whereArgs: [kind], orderBy: 'created_at DESC');
+    if (kind == null) return _database!.query('transactions', where: 'is_deleted = 0', orderBy: 'created_at DESC');
+    return _database!.query('transactions', where: 'kind = ? AND is_deleted = 0', whereArgs: [kind], orderBy: 'created_at DESC');
   }
+
+  Future<int> updateTransaction(int id, String title, double amount, String phone) async {
+    return _database!.transaction((txn) async {
+      final rows = await txn.query('transactions', where: 'id = ? AND is_deleted = 0', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return 0;
+      final old = rows.first;
+      await txn.insert('transaction_audit', {'transaction_id': id, 'action': 'EDIT', 'old_title': old['title'], 'new_title': title.trim(), 'old_amount': old['amount'], 'new_amount': amount, 'old_phone': old['phone'], 'new_phone': phone.trim(), 'reason': 'Record edited', 'changed_at': DateTime.now().toIso8601String()});
+      return txn.update('transactions', {'title': title.trim(), 'amount': amount, 'phone': phone.trim()}, where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  Future<int> softDeleteTransaction(int id, String reason) async {
+    return _database!.transaction((txn) async {
+      final rows = await txn.query('transactions', where: 'id = ? AND is_deleted = 0', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return 0;
+      final old = rows.first;
+      await txn.insert('transaction_audit', {'transaction_id': id, 'action': 'DELETE', 'old_title': old['title'], 'old_amount': old['amount'], 'old_phone': old['phone'], 'reason': reason.trim(), 'changed_at': DateTime.now().toIso8601String()});
+      return txn.update('transactions', {'is_deleted': 1}, where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  Future<List<Map<String, Object?>>> getTransactionAudit(int id) => _database!.query('transaction_audit', where: 'transaction_id = ?', whereArgs: [id], orderBy: 'changed_at DESC');
 
   Future<List<Map<String, Object?>>> getProducts() => _database!.query('products', orderBy: 'name COLLATE NOCASE ASC');
   Future<int> addProduct(String name, int quantity, double price) async {
@@ -606,6 +631,7 @@ class _TransactionManagerScreenState extends State<TransactionManagerScreen> {
                     title: Text(row['title'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text([if ((row['phone'] as String?)?.isNotEmpty == true) '📞 ${row['phone']}', (row['created_at'] as String).replaceFirst('T', ' ').split('.').first].join('  •  ')),
                     trailing: Text('${outgoing ? '−' : '+'}₹${amount.toStringAsFixed(2)}', style: TextStyle(fontWeight: FontWeight.bold, color: outgoing ? Colors.red : Colors.green)),
+                    onTap: saleMode ? null : () async { await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PaymentDetailScreen(hindi: hi, entry: row))); reload(); },
                   ));
                 })),
           ]);
@@ -616,6 +642,133 @@ class _TransactionManagerScreenState extends State<TransactionManagerScreen> {
   }
 }
 
+
+class PaymentDetailScreen extends StatefulWidget {
+  final bool hindi;
+  final Map<String, Object?> entry;
+  const PaymentDetailScreen({super.key, required this.hindi, required this.entry});
+  @override
+  State<PaymentDetailScreen> createState() => _PaymentDetailScreenState();
+}
+
+class _PaymentDetailScreenState extends State<PaymentDetailScreen> {
+  late Map<String, Object?> entry;
+  late Future<List<Map<String, Object?>>> audit;
+  @override
+  void initState() {
+    super.initState();
+    entry = Map<String, Object?>.from(widget.entry);
+    audit = BusinessDatabase.instance.getTransactionAudit((entry['id'] as num).toInt());
+  }
+
+  Future<void> editPayment() async {
+    final title = TextEditingController(text: entry['title'] as String? ?? '');
+    final phone = TextEditingController(text: entry['phone'] as String? ?? '');
+    final amount = TextEditingController(text: (entry['amount'] as num).toString());
+    final hi = widget.hindi;
+    final saved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(hi ? 'पेमेंट बदलें' : 'Edit payment'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: title, decoration: InputDecoration(labelText: hi ? 'व्यक्ति का नाम / विवरण' : 'Person / description')),
+        TextField(controller: phone, keyboardType: TextInputType.phone, maxLength: 10, decoration: InputDecoration(labelText: hi ? 'मोबाइल नंबर' : 'Mobile number')),
+        TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'रकम (₹)' : 'Amount (₹)')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () {
+          final digits = phone.text.trim();
+          if (title.text.trim().isEmpty || (double.tryParse(amount.text.trim()) ?? 0) <= 0 || (digits.isNotEmpty && (digits.length != 10 || int.tryParse(digits) == null))) return;
+          Navigator.pop(ctx, true);
+        }, child: Text(hi ? 'सेव करें' : 'Save')),
+      ],
+    ));
+    if (saved == true) {
+      final value = double.parse(amount.text.trim());
+      await BusinessDatabase.instance.updateTransaction((entry['id'] as num).toInt(), title.text, value, phone.text);
+      if (!mounted) return;
+      setState(() {
+        entry['title'] = title.text.trim();
+        entry['amount'] = value;
+        entry['phone'] = phone.text.trim();
+        audit = BusinessDatabase.instance.getTransactionAudit((entry['id'] as num).toInt());
+      });
+    }
+    title.dispose(); phone.dispose(); amount.dispose();
+  }
+
+  Future<void> deletePayment() async {
+    final reason = TextEditingController();
+    final hi = widget.hindi;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(hi ? 'पेमेंट हटाएँ?' : 'Delete payment?'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(hi ? 'यह रिकॉर्ड सामान्य हिस्ट्री से हटेगा, लेकिन Audit History में सुरक्षित रहेगा।' : 'This record will be hidden from the normal list but preserved in audit history.'),
+        const SizedBox(height: 12),
+        TextField(controller: reason, decoration: InputDecoration(labelText: hi ? 'हटाने का कारण' : 'Reason for deletion')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () { if (reason.text.trim().isEmpty) return; Navigator.pop(ctx, true); }, style: FilledButton.styleFrom(backgroundColor: Colors.red), child: Text(hi ? 'हटाएँ' : 'Delete')),
+      ],
+    ));
+    if (confirmed == true) {
+      await BusinessDatabase.instance.softDeleteTransaction((entry['id'] as num).toInt(), reason.text);
+      if (mounted) Navigator.pop(context);
+    }
+    reason.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    final outgoing = entry['kind'] == 'payment_out';
+    final created = (entry['created_at'] as String).replaceFirst('T', ' ').split('.').first;
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'पेमेंट विवरण' : 'Payment details')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(entry['title'] as String, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Text('\${outgoing ? '−' : '+'}₹\${(entry['amount'] as num).toStringAsFixed(2)}', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: outgoing ? Colors.red : Colors.green)),
+          const SizedBox(height: 12),
+          if ((entry['phone'] as String?)?.isNotEmpty == true) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.phone_outlined), title: Text(entry['phone'] as String)),
+          ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.calendar_today_outlined), title: Text(created)),
+          ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.swap_horiz), title: Text(outgoing ? (hi ? 'पेमेंट किया' : 'Payment made') : (hi ? 'पैसे मिले' : 'Money received'))),
+        ]))),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: FilledButton.icon(onPressed: editPayment, icon: const Icon(Icons.edit_outlined), label: Text(hi ? 'Edit' : 'Edit'))),
+          const SizedBox(width: 8),
+          Expanded(child: OutlinedButton.icon(onPressed: deletePayment, icon: const Icon(Icons.delete_outline, color: Colors.red), label: Text(hi ? 'Delete' : 'Delete', style: const TextStyle(color: Colors.red)))),
+        ]),
+        const SizedBox(height: 22),
+        Text(hi ? 'बदलाव की हिस्ट्री' : 'Change history', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        FutureBuilder<List<Map<String, Object?>>>(future: audit, builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          final logs = snapshot.data ?? [];
+          if (logs.isEmpty) return Text(hi ? 'अभी तक कोई बदलाव नहीं हुआ।' : 'No changes recorded yet.', style: const TextStyle(color: Colors.grey));
+          return Column(children: logs.map((log) {
+            final action = log['action'] as String;
+            final when = (log['changed_at'] as String).replaceFirst('T', ' ').split('.').first;
+            final oldAmount = log['old_amount'];
+            final newAmount = log['new_amount'];
+            return Card(child: ListTile(
+              leading: Icon(action == 'DELETE' ? Icons.delete_outline : Icons.edit_outlined, color: action == 'DELETE' ? Colors.red : Colors.blue),
+              title: Text(action == 'DELETE' ? (hi ? 'रिकॉर्ड हटाया गया' : 'Record deleted') : (hi ? 'रिकॉर्ड बदला गया' : 'Record edited')),
+              subtitle: Text([
+                if (oldAmount != null) '₹$oldAmount → \${newAmount == null ? '—' : '₹$newAmount'}',
+                if ((log['old_title'] as String?) != (log['new_title'] as String?)) '\${log['old_title']} → \${log['new_title'] ?? '—'}',
+                if ((log['reason'] as String?)?.isNotEmpty == true) '\${hi ? 'कारण' : 'Reason'}: \${log['reason']}',
+                when,
+              ].join('\n')),
+            ));
+          }).toList());
+        }),
+      ]),
+    );
+  }
+}
 
 class ProductsScreen extends StatefulWidget {
   final bool hindi;
