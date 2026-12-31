@@ -991,8 +991,8 @@ class _CustomerFollowUpScreenState extends State<CustomerFollowUpScreen> {
           final due = (((inv['amount'] as num?)?.toDouble() ?? 0) - ((inv['paid'] as num?)?.toDouble() ?? 0)).clamp(0,double.infinity).toDouble();
           if (due > 0.009) dueByName[inv['customer'] as String] = (dueByName[inv['customer'] as String] ?? 0) + due;
         }
-        final dueCustomers = customers.where((c)=>(dueByName[c['name']] ?? 0)>0).toList()
-          ..sort((a,b)=>(dueByName[b['name']]??0).compareTo(dueByName[a['name']]??0));
+        final dueCustomers = customers.where((c)=>(dueByName[c['name'] as String] ?? 0)>0).toList()
+          ..sort((a,b)=>(dueByName[b['name'] as String]??0).compareTo(dueByName[a['name'] as String]??0));
         final totalDue = dueByName.values.fold<double>(0,(v,a)=>v+a);
         return ListView(padding: const EdgeInsets.all(16), children: [
           Card(child: Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1006,7 +1006,7 @@ class _CustomerFollowUpScreenState extends State<CustomerFollowUpScreen> {
           if(dueCustomers.isEmpty) Padding(padding:const EdgeInsets.all(18),child:Text(hi?'अभी किसी ग्राहक का इनवॉइस बकाया नहीं है।':'No customer invoice dues at the moment.')),
           ...dueCustomers.map((c) {
             final phone = (c['phone'] as String?) ?? '';
-            final due = dueByName[c['name']] ?? 0;
+            final due = dueByName[c['name'] as String] ?? 0;
             return Card(child:ListTile(
               leading:const CircleAvatar(child:Icon(Icons.person_outline)),
               title:Text(c['name'] as String,style:const TextStyle(fontWeight:FontWeight.w700)),
