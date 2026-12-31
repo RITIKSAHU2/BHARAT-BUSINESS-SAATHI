@@ -22,7 +22,7 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 6,
+      version: 7,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -35,7 +35,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE salary_records (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL)');
         await db.execute('CREATE TABLE business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
-        await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, discount REAL NOT NULL DEFAULT 0, tax_rate REAL NOT NULL DEFAULT 0, tax_amount REAL NOT NULL DEFAULT 0)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -53,6 +53,11 @@ class BusinessDatabase {
         }
         if (oldVersion < 5) await db.execute('CREATE TABLE IF NOT EXISTS business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
         if (oldVersion < 6) await db.execute('CREATE TABLE IF NOT EXISTS invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
+        if (oldVersion < 7) {
+          await db.execute('ALTER TABLE invoices ADD COLUMN discount REAL NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE invoices ADD COLUMN tax_rate REAL NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE invoices ADD COLUMN tax_amount REAL NOT NULL DEFAULT 0');
+        }
       },
     );
   }
@@ -114,7 +119,7 @@ class BusinessDatabase {
   Future<void> saveBusinessProfile({required String name, required String type, required String phone, required String email, required String address, required String gstin}) async {
     await _database!.insert('business_profile', {'id': 1, 'name': name.trim(), 'type': type.trim(), 'phone': phone.trim(), 'email': email.trim(), 'address': address.trim(), 'gstin': gstin.trim()}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
-  Future<int> addInvoice(String invoiceNo, String customer, String description, double amount, double paid) => _database!.insert('invoices', {'invoice_no': invoiceNo.trim(), 'customer': customer.trim(), 'description': description.trim(), 'amount': amount, 'paid': paid, 'created_at': DateTime.now().toIso8601String()});
+  Future<int> addInvoice(String invoiceNo, String customer, String description, double amount, double paid, {double discount = 0, double taxRate = 0, double taxAmount = 0}) => _database!.insert('invoices', {'invoice_no': invoiceNo.trim(), 'customer': customer.trim(), 'description': description.trim(), 'amount': amount, 'paid': paid, 'discount': discount, 'tax_rate': taxRate, 'tax_amount': taxAmount, 'created_at': DateTime.now().toIso8601String()});
   Future<List<Map<String, Object?>>> getInvoices({String? customer}) async {
     if (customer == null || customer.isEmpty) return _database!.query('invoices', orderBy: 'created_at DESC');
     return _database!.query('invoices', where: 'customer = ?', whereArgs: [customer], orderBy: 'created_at DESC');
@@ -414,7 +419,8 @@ class _CustomerManagerScreenState extends State<CustomerManagerScreen> {
                     leading: CircleAvatar(child: Text((row['name'] as String).trim().isEmpty ? '?' : (row['name'] as String).trim()[0].toUpperCase())),
                     title: Text(row['name'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text((row['phone'] as String?)?.isNotEmpty == true ? row['phone'] as String : (hi ? 'मोबाइल नंबर नहीं जोड़ा' : 'No mobile number')),
-                    trailing: Text('₹${(row['balance'] as num?)?.toStringAsFixed(0) ?? '0'}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1769C2))),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi, customer: row['name'] as String))),
+                    trailing: const Icon(Icons.chevron_right),
                   ));
                 })),
           ]);
@@ -933,7 +939,8 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
 class InvoiceCenterScreen extends StatefulWidget {
   final bool hindi;
   final String? customer;
-  const InvoiceCenterScreen({super.key, required this.hindi, this.customer});
+  final bool dueOnly;
+  const InvoiceCenterScreen({super.key, required this.hindi, this.customer, this.dueOnly = false});
   @override
   State<InvoiceCenterScreen> createState() => _InvoiceCenterScreenState();
 }
@@ -949,6 +956,8 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
     final desc = TextEditingController();
     final amount = TextEditingController();
     final paid = TextEditingController(text: '0');
+    final discount = TextEditingController(text: '0');
+    final tax = TextEditingController(text: '0');
     final hi = widget.hindi;
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: Text(hi ? 'नया इनवॉइस' : 'New invoice'),
@@ -956,20 +965,25 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
         TextField(controller: no, decoration: InputDecoration(labelText: hi ? 'इनवॉइस नंबर' : 'Invoice number')),
         TextField(controller: customer, decoration: InputDecoration(labelText: hi ? 'ग्राहक का नाम' : 'Customer name')),
         TextField(controller: desc, decoration: InputDecoration(labelText: hi ? 'विवरण / आइटम' : 'Description / item')),
-        TextField(controller: amount, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'कुल राशि ₹' : 'Total amount ₹')),
-        TextField(controller: paid, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'प्राप्त राशि ₹' : 'Amount received ₹')),
+        TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'आइटम राशि (टैक्स से पहले) ₹' : 'Subtotal before tax ₹')),
+        TextField(controller: discount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'डिस्काउंट %' : 'Discount %')),
+        TextField(controller: tax, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'GST / टैक्स %' : 'GST / tax %')),
+        TextField(controller: paid, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'प्राप्त राशि ₹' : 'Amount received ₹')),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: Text(hi ? 'रद्द' : 'Cancel')), FilledButton(onPressed: () {
-        final total = double.tryParse(amount.text) ?? 0, received = double.tryParse(paid.text) ?? 0;
-        if (no.text.trim().isEmpty || customer.text.trim().isEmpty || desc.text.trim().isEmpty || total <= 0 || received < 0 || received > total) return;
+        final base = double.tryParse(amount.text) ?? 0, received = double.tryParse(paid.text) ?? 0, disc = double.tryParse(discount.text) ?? -1, rate = double.tryParse(tax.text) ?? -1;
+        final taxable = base * (1 - disc / 100), total = taxable * (1 + rate / 100);
+        if (no.text.trim().isEmpty || customer.text.trim().isEmpty || desc.text.trim().isEmpty || base <= 0 || disc < 0 || disc > 100 || rate < 0 || rate > 100 || received < 0 || received > total) return;
         Navigator.pop(d, true);
       }, child: Text(hi ? 'सेव करें' : 'Save'))],
     ));
     if (ok == true) {
-      await BusinessDatabase.instance.addInvoice(no.text, customer.text, desc.text, double.parse(amount.text), double.parse(paid.text));
+      final base = double.parse(amount.text), disc = double.parse(discount.text), rate = double.parse(tax.text);
+      final taxable = base * (1 - disc / 100), taxAmount = taxable * rate / 100, total = taxable + taxAmount;
+      await BusinessDatabase.instance.addInvoice(no.text, customer.text, desc.text, total, double.parse(paid.text), discount: base * disc / 100, taxRate: rate, taxAmount: taxAmount);
       if (mounted) setState(reload);
     }
-    no.dispose(); customer.dispose(); desc.dispose(); amount.dispose(); paid.dispose();
+    no.dispose(); customer.dispose(); desc.dispose(); amount.dispose(); paid.dispose(); discount.dispose(); tax.dispose();
   }
   Future<void> markPaid(Map<String, Object?> row) async {
     final total = (row['amount'] as num).toDouble();
@@ -993,11 +1007,12 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
   Widget build(BuildContext context) {
     final hi = widget.hindi;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.customer == null ? (hi ? 'बिलिंग और इनवॉइस' : 'Billing & Invoices') : (hi ? 'ग्राहक स्टेटमेंट' : 'Customer statement'))),
-      floatingActionButton: widget.customer == null ? FloatingActionButton.extended(onPressed: addInvoice, icon: const Icon(Icons.add), label: Text(hi ? 'नया बिल' : 'New bill')) : null,
+      appBar: AppBar(title: Text(widget.dueOnly ? (hi ? 'पेमेंट बाकी' : 'Payments due') : widget.customer == null ? (hi ? 'बिलिंग और इनवॉइस' : 'Billing & Invoices') : (hi ? 'ग्राहक स्टेटमेंट' : 'Customer statement'))),
+      floatingActionButton: widget.customer == null && !widget.dueOnly ? FloatingActionButton.extended(onPressed: addInvoice, icon: const Icon(Icons.add), label: Text(hi ? 'नया बिल' : 'New bill')) : null,
       body: FutureBuilder<List<Map<String, Object?>>>(future: invoices, builder: (context, snap) {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final rows = snap.data!;
+        final allRows = snap.data!;
+        final rows = widget.dueOnly ? allRows.where((r) => (r['amount'] as num).toDouble() > (r['paid'] as num).toDouble()).toList() : allRows;
         final total = rows.fold<double>(0, (v, r) => v + (r['amount'] as num).toDouble());
         final paid = rows.fold<double>(0, (v, r) => v + (r['paid'] as num).toDouble());
         return ListView(padding: const EdgeInsets.all(16), children: [
@@ -1072,6 +1087,67 @@ class BusinessReportsScreen extends StatelessWidget {
     ));
   }
   Widget _report(String label, double value) => Card(child: ListTile(leading: const Icon(Icons.analytics_outlined, color: Color(0xFF1769C2)), title: Text(label), trailing: Text('₹${value.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800))));
+}
+
+
+class BusinessAssistantScreen extends StatelessWidget {
+  final bool hindi;
+  const BusinessAssistantScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(hindi ? 'बिजनेस AI सहायक' : 'Business Assistant')),
+    body: FutureBuilder<List<dynamic>>(
+      future: Future.wait([BusinessDatabase.instance.getTransactions(), BusinessDatabase.instance.getProducts(), BusinessDatabase.instance.getInvoices(), BusinessDatabase.instance.getExpenses(), BusinessDatabase.instance.getPurchases()]),
+      builder: (context, snap) {
+        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        final tx = snap.data![0] as List<Map<String,Object?>>, products = snap.data![1] as List<Map<String,Object?>>, invoices = snap.data![2] as List<Map<String,Object?>>, expenses = snap.data![3] as List<Map<String,Object?>>, purchases = snap.data![4] as List<Map<String,Object?>>;
+        final sales = tx.where((r) => r['kind'] == 'sale').fold<double>(0,(v,r)=>v+(r['amount'] as num).toDouble());
+        final expense = expenses.fold<double>(0,(v,r)=>v+(r['amount'] as num).toDouble());
+        final low = products.where((r)=>(r['quantity'] as num).toInt() <= 5).length;
+        final due = invoices.fold<double>(0,(v,r)=>v+((r['amount'] as num).toDouble()-(r['paid'] as num).toDouble()));
+        final tips = <String>[
+          if (low > 0) (hindi ? '$low प्रोडक्ट का स्टॉक 5 या उससे कम है। खरीद की जरूरत जाँचें।' : '$low products have stock of 5 or less. Review replenishment.'),
+          if (due > 0) (hindi ? 'इनवॉइस में ₹${due.toStringAsFixed(2)} बाकी हैं। ग्राहक स्टेटमेंट देखकर फॉलो-अप करें।' : '₹${due.toStringAsFixed(2)} is outstanding on invoices. Review customer statements.'),
+          if (sales > 0 && expense > sales) (hindi ? 'दर्ज खर्च बिक्री से अधिक हैं। सभी रिकॉर्ड और अवधि जाँचें।' : 'Recorded expenses exceed sales. Check entries and date ranges.'),
+          if (low == 0 && due == 0 && !(sales > 0 && expense > sales)) (hindi ? 'अभी कोई खास चेतावनी नहीं। बिक्री, स्टॉक और बकाया नियमित जाँचते रहें।' : 'No major flags from current records. Keep reviewing sales, stock and dues.'),
+        ];
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.auto_awesome, color: Color(0xFF7C3AED), size: 34), const SizedBox(height: 8),
+            Text(hindi ? 'रिकॉर्ड-आधारित बिजनेस इनसाइट्स' : 'Insights based on your records', style: const TextStyle(fontWeight: FontWeight.w800,fontSize:17)),
+            Text(hindi ? 'ये ऑटोमैटिक सुझाव हैं, अंतिम निर्णय आपके हैं।' : 'These are automated hints; you make the final decisions.', style: const TextStyle(color: Colors.grey,fontSize:12)),
+          ]))),
+          ...tips.map((t)=>Card(child: ListTile(leading: const Icon(Icons.lightbulb_outline,color: Color(0xFF7C3AED)),title: Text(t)))),
+          Card(child: ListTile(title: Text(hindi ? 'कुल खरीद रिकॉर्ड' : 'Recorded purchases'), trailing: Text('₹${purchases.fold<double>(0,(v,r)=>v+(r['amount'] as num).toDouble()).toStringAsFixed(0)}'))),
+        ]);
+      },
+    ),
+  );
+}
+
+class BusinessKnowledgeScreen extends StatelessWidget {
+  final bool hindi;
+  const BusinessKnowledgeScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) {
+    final topics = hindi ? <(String,String,IconData)>[
+      ('दैनिक हिसाब','हर बिक्री, खरीद, खर्च और प्राप्त भुगतान उसी दिन दर्ज करें।',Icons.menu_book_outlined),
+      ('स्टॉक नियंत्रण','कम स्टॉक की सूची नियमित देखें और खरीद रिकॉर्ड से मात्रा मिलाएँ।',Icons.inventory_2_outlined),
+      ('ग्राहक उधारी','हर ग्राहक का बिल और प्राप्त भुगतान अलग दर्ज करें। बकाया का मिलान करें।',Icons.people_outline),
+      ('GST रिकॉर्ड','GST लागू होने पर सही टैक्स दर और वैध विवरण रखें। रिटर्न से पहले योग्य टैक्स विशेषज्ञ से जाँच कराएँ।',Icons.account_balance_outlined),
+      ('डेटा सुरक्षा','समय-समय पर रिकॉर्ड का बैकअप रखें और OTP/पासवर्ड किसी से साझा न करें।',Icons.security_outlined),
+    ] : <(String,String,IconData)>[
+      ('Daily bookkeeping','Record every sale, purchase, expense and payment on the same day.',Icons.menu_book_outlined),
+      ('Stock control','Review low-stock items regularly and reconcile purchase quantities.',Icons.inventory_2_outlined),
+      ('Customer credit','Record each customer invoice and payment separately, then reconcile dues.',Icons.people_outline),
+      ('GST records','Use the applicable tax rate and valid details. Have filings checked by a qualified tax professional.',Icons.account_balance_outlined),
+      ('Data safety','Keep regular backups and never share OTPs or passwords.',Icons.security_outlined),
+    ];
+    return Scaffold(appBar: AppBar(title: Text(hindi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')),body: ListView(padding: const EdgeInsets.all(14),children: [
+      Card(child: Padding(padding: const EdgeInsets.all(16),child: Text(hindi ? 'छोटे कारोबार के लिए काम की जानकारी' : 'Practical guidance for small businesses',style: const TextStyle(fontWeight: FontWeight.w800,fontSize:17)))),
+      ...topics.map((t)=>Card(child: ListTile(leading: Icon(t.$3,color: const Color(0xFF1769C2)),title: Text(t.$1,style: const TextStyle(fontWeight: FontWeight.bold)),subtitle: Text(t.$2)))),
+    ]));
+  }
 }
 
 class DashboardScreen extends StatefulWidget {
@@ -1259,6 +1335,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _showMore(bool hi) {
     final items = <(String, String, IconData, Color)>[
+      (hi ? 'पेमेंट बाकी' : 'Payments Due', hi ? 'ग्राहकों से लेना बाकी' : 'Outstanding customer invoices', Icons.pending_actions_outlined, const Color(0xFFD97706)),
+      (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
+      (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
       (hi ? 'सप्लायर' : 'Suppliers', hi ? 'सप्लायर और पेमेंट' : 'Suppliers and payments', Icons.local_shipping_outlined, const Color(0xFF16865A)),
       (hi ? 'बिलिंग' : 'Billing', hi ? 'बिल और इनवॉइस' : 'Bills and invoices', Icons.receipt_long_outlined, const Color(0xFFC66A16)),
@@ -1303,7 +1382,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onTap: () {
                           Navigator.pop(sheetContext);
                           final name = item.$1;
-                          if (name == (hi ? 'बिलिंग' : 'Billing')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi)));\n                          } else if (name == (hi ? 'रिपोर्ट' : 'Reports')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessReportsScreen(hindi: hi)));\n                          } else if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
+                          if (name == (hi ? 'पेमेंट बाकी' : 'Payments Due')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi, dueOnly: true)));
+                          } else if (name == (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
+                          } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessKnowledgeScreen(hindi: hi)));
+                          } else if (name == (hi ? 'बिलिंग' : 'Billing')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi)));\n                          } else if (name == (hi ? 'रिपोर्ट' : 'Reports')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessReportsScreen(hindi: hi)));\n                          } else if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SuppliersScreen(hindi: hi)));
                           } else if (name == (hi ? 'खरीदारी' : 'Purchases')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(hindi: hi, mode: 'purchase')));
