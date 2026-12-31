@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -276,11 +277,11 @@ class BusinessDatabase {
   Future<int> updateEmployee(int id, String name, String role, String phone, double salary) => _database!.update('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary}, where: 'id = ?', whereArgs: [id]);
   Future<int> deleteEmployee(int id) => _database!.delete('employees', where: 'id = ?', whereArgs: [id]);
   Future<List<Map<String, Object?>>> getAttendance() => _database!.query('attendance', orderBy: 'day DESC');
-  static const List<String> _backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders','competitor_observations'];
+  static const List<String> backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders','competitor_observations'];
   Future<String> exportBackupJson() async {
     final data = <String, dynamic>{'app':'Bharat Business Saathi','format_version':1,'created_at':DateTime.now().toIso8601String(),'tables':<String,dynamic>{}};
     final tables = data['tables'] as Map<String,dynamic>;
-    for (final table in _backupTables) {
+    for (final table in backupTables) {
       tables[table] = await _database!.query(table);
     }
     return const JsonEncoder.withIndent('  ').convert(data);
@@ -292,12 +293,12 @@ class BusinessDatabase {
     }
     final tables = decoded['tables'] as Map;
     for (final entry in tables.entries) {
-      if (!_backupTables.contains(entry.key) || entry.value is! List) throw const FormatException('Backup structure is not valid.');
+      if (!backupTables.contains(entry.key) || entry.value is! List) throw const FormatException('Backup structure is not valid.');
       for (final row in entry.value) { if (row is! Map) throw const FormatException('Backup row is not valid.'); }
     }
     await _database!.transaction((txn) async {
-      for (final table in _backupTables.reversed) { await txn.delete(table); }
-      for (final table in _backupTables) {
+      for (final table in backupTables.reversed) { await txn.delete(table); }
+      for (final table in backupTables) {
         final rows = tables[table];
         if (rows is List) {
           for (final row in rows) {
@@ -561,6 +562,74 @@ class SupplierLedgerScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+
+class CloudSyncScreen extends StatefulWidget {
+  final bool hindi;
+  const CloudSyncScreen({super.key, required this.hindi});
+  @override State<CloudSyncScreen> createState() => _CloudSyncScreenState();
+}
+class _CloudSyncScreenState extends State<CloudSyncScreen> {
+  late final TextEditingController cloudId;
+  bool busy = false;
+  String status = '';
+  @override void initState() { super.initState(); cloudId = TextEditingController(text: BusinessDatabase.instance.activeBusinessId); }
+  @override void dispose() { cloudId.dispose(); super.dispose(); }
+  CollectionReference<Map<String,dynamic>> _rows(String uid,String id,String table) => FirebaseFirestore.instance.collection('users').doc(uid).collection('businesses').doc(id).collection('tables').doc(table).collection('rows');
+  Future<bool> _confirm(String title,String body) async => await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(title),content:Text(body),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(widget.hindi?'रद्द करें':'Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(widget.hindi?'आगे बढ़ें':'Continue'))])) ?? false;
+  Future<void> _upload() async {
+    final user=FirebaseAuth.instance.currentUser; final id=cloudId.text.trim();
+    if(user==null||id.isEmpty)return;
+    if(!await _confirm(widget.hindi?'क्लाउड पर अपलोड करें?':'Upload to cloud?',widget.hindi?'यह इस Cloud ID के पुराने क्लाउड रिकॉर्ड को इस बिजनेस के लोकल रिकॉर्ड से बदल देगा।':'This replaces cloud records for this Cloud ID with local records.'))return;
+    setState(()=>busy=true); setState(()=>status=widget.hindi?'अपलोड हो रहा है…':'Uploading…');
+    try {
+      final decoded=jsonDecode(await BusinessDatabase.instance.exportBackupJson()) as Map<String,dynamic>;
+      final tables=decoded['tables'] as Map<String,dynamic>;
+      for(final table in BusinessDatabase.backupTables){
+        final ref=_rows(user.uid,id,table); final existing=await ref.get();
+        final rows=(tables[table] as List).cast<Map>();
+        final keep=rows.map((r)=>r['id'].toString()).toSet();
+        final actions=<void Function(WriteBatch)>[];
+        for(final doc in existing.docs){if(!keep.contains(doc.id))actions.add((b)=>b.delete(doc.reference));}
+        for(final row in rows){final data=Map<String,dynamic>.from(row);final rid=data['id']?.toString();if(rid==null||rid.isEmpty)throw StateError('Record ID missing');actions.add((b)=>b.set(ref.doc(rid),data));}
+        for(var start=0;start<actions.length;start+=400){final batch=FirebaseFirestore.instance.batch();for(final action in actions.skip(start).take(400)){action(batch);}await batch.commit();}
+      }
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).collection('businesses').doc(id).set({'cloud_id':id,'app':'Bharat Business Saathi','format_version':1,'updated_at':FieldValue.serverTimestamp()});
+      if(mounted)setState(()=>status=widget.hindi?'क्लाउड बैकअप सफल।':'Cloud backup completed.');
+    }catch(e){if(mounted)setState(()=>status='Error: $e');}finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> _restore() async {
+    final user=FirebaseAuth.instance.currentUser; final id=cloudId.text.trim();
+    if(user==null||id.isEmpty)return;
+    if(!await _confirm(widget.hindi?'क्लाउड से रीस्टोर करें?':'Restore from cloud?',widget.hindi?'यह चालू लोकल बिजनेस के सभी रिकॉर्ड को क्लाउड डेटा से बदल देगा। पहले लोकल बैकअप रखें।':'This replaces all records in the active local business. Create a local backup first.'))return;
+    setState(()=>busy=true);setState(()=>status=widget.hindi?'डाउनलोड हो रहा है…':'Downloading…');
+    try{
+      final meta=await FirebaseFirestore.instance.collection('users').doc(user.uid).collection('businesses').doc(id).get();
+      if(!meta.exists)throw StateError(widget.hindi?'इस Cloud ID का बैकअप नहीं मिला।':'No backup found for this Cloud ID.');
+      final tables=<String,dynamic>{};
+      for(final table in BusinessDatabase.backupTables){final snap=await _rows(user.uid,id,table).get();tables[table]=snap.docs.map((d)=>d.data()).toList();}
+      final raw=jsonEncode({'app':'Bharat Business Saathi','format_version':1,'created_at':DateTime.now().toIso8601String(),'tables':tables});
+      final count=await BusinessDatabase.instance.importBackupJson(raw);
+      if(mounted)setState(()=>status=widget.hindi?'रीस्टोर पूरा: $count रिकॉर्ड।':'Restore complete: $count records.');
+    }catch(e){if(mounted)setState(()=>status='Error: $e');}finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.hindi?'क्लाउड सिंक':'Cloud Sync')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Icon(Icons.cloud_sync_outlined,size:38,color:Color(0xFF1769C2)),const SizedBox(height:8),
+        Text(widget.hindi?'अपने बिजनेस डेटा का क्लाउड बैकअप रखें।':'Keep a cloud backup of your business data.',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+        const SizedBox(height:6),Text(widget.hindi?'डेटा आपके लॉगिन Firebase खाते में सुरक्षित रहेगा। दूसरे फोन पर उसी खाते से लॉगिन करके यही Cloud ID डालें।':'Data is stored under your signed-in Firebase account. Sign in with the same account on another phone and enter this Cloud ID.'),
+        const SizedBox(height:14),TextField(controller:cloudId,decoration:InputDecoration(labelText:'Cloud ID',helperText:widget.hindi?'डिफ़ॉल्ट: चालू बिजनेस ID':'Default: active business ID',border:const OutlineInputBorder())),
+        const SizedBox(height:12),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:_upload,icon:const Icon(Icons.cloud_upload_outlined),label:Text(widget.hindi?'क्लाउड बैकअप अपलोड करें':'Upload Cloud Backup'))),
+        const SizedBox(height:8),SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:busy?null:_restore,icon:const Icon(Icons.cloud_download_outlined),label:Text(widget.hindi?'क्लाउड से डेटा रीस्टोर करें':'Restore Data from Cloud'))),
+        if(busy)const Padding(padding:EdgeInsets.only(top:14),child:LinearProgressIndicator()),
+        if(status.isNotEmpty)Padding(padding:const EdgeInsets.only(top:12),child:Text(status,style:const TextStyle(fontWeight:FontWeight.w600))),
+      ]))),
+      const SizedBox(height:8),Text(widget.hindi?'ध्यान दें: अपलोड चुनी हुई Cloud ID का पुराना क्लाउड डेटा बदलता है। रीस्टोर चालू लोकल बिजनेस का डेटा बदलता है। पहले बैकअप लें। यह मैनुअल सिंक है, अपने आप नहीं चलता।':'Important: Upload replaces existing cloud data for this Cloud ID. Restore replaces the active local business. Back up first. Sync is manual, not automatic.',style:const TextStyle(fontSize:12,color:Colors.deepOrange)),
+    ]),
+  );
 }
 
 class BusinessManagerScreen extends StatefulWidget {
@@ -3544,7 +3613,8 @@ void _showMore(bool hi) {
       (hi ? 'ग्राहक बकाया इनसाइट्स' : 'Customer Balance Insights', hi ? 'ग्राहक के अनुसार कुल बकाया' : 'Outstanding balance by customer', Icons.account_balance_wallet_outlined, const Color(0xFFD18A18)),
       (hi ? 'स्मार्ट एरर डिटेक्शन' : 'Smart Fraud & Error Detection', hi ? 'रिकॉर्ड की संभावित गड़बड़ियां' : 'Flag suspicious data inconsistencies', Icons.security_outlined, const Color(0xFFD97706)),
       (hi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights', hi ? 'मार्केट कीमतें दर्ज करें और तुलना करें' : 'Record market prices and compare with your products', Icons.store_mall_directory_outlined, const Color(0xFF0F8294)),
-      (hi ? 'मेरे बिजनेस' : 'My Businesses', hi ? 'अलग-अलग कारोबार मैनेज करें' : 'Manage separate businesses', Icons.store_mall_directory_outlined, const Color(0xFF1769C2)),
+            (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'बिजनेस डेटा का क्लाउड बैकअप और रीस्टोर' : 'Back up and restore business data in the cloud', Icons.cloud_sync_outlined, const Color(0xFF2563A6)),
+(hi ? 'मेरे बिजनेस' : 'My Businesses', hi ? 'अलग-अलग कारोबार मैनेज करें' : 'Manage separate businesses', Icons.store_mall_directory_outlined, const Color(0xFF1769C2)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -3656,7 +3726,9 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartFraudErrorDetectionScreen(hindi: hi)));
                           } else if (name == (hi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompetitorMarketInsightsScreen(hindi: hi)));
-                          } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
+                          } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => CloudSyncScreen(hindi: hi)));
+                          else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
                             final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => BusinessManagerScreen(hindi: hi)));
                             if (changed == true && mounted) setState(() {});
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
