@@ -21,7 +21,7 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Android platform files
-        run: flutter create --platforms=android --org in.ritikappstudio .
+        run: flutter create --platforms=android --org app.ritikappstudio .
       - name: Configure Firebase Android Gradle plugin
         run: |
           python3 - <<'PY'
@@ -33,6 +33,7 @@ jobs:
               s = s.replace('plugins {', 'plugins {' + chr(10) + '    id("com.google.gms.google-services") version "4.4.2" apply false', 1)
               settings.write_text(s)
               a = app.read_text().replace('plugins {', 'plugins {' + chr(10) + '    id("com.google.gms.google-services")', 1)
+              a = a.replace('applicationId = "app.ritikappstudio.bharat_business_saathi"', 'applicationId = "in.ritikappstudio.bharat_business_saathi"')
               app.write_text(a)
           else:
               settings = Path('android/settings.gradle')
