@@ -2965,6 +2965,96 @@ class BusinessActivityTimelineScreen extends StatelessWidget {
  }));
 }
 
+
+class ProductPerformanceInsightsScreen extends StatelessWidget {
+  final bool hindi;
+  const ProductPerformanceInsightsScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(hindi ? 'प्रोडक्ट परफॉर्मेंस' : 'Product Performance Insights')),
+    body: FutureBuilder<List<dynamic>>(
+      future: Future.wait([BusinessDatabase.instance.getProducts(), BusinessDatabase.instance.getStockMovements()]),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError || !snap.hasData) return Center(child: Text(hindi ? 'डेटा लोड नहीं हुआ।' : 'Could not load product data.'));
+        final products = snap.data![0] as List<Map<String,Object?>>;
+        final movements = snap.data![1] as List<Map<String,Object?>>;
+        final stockValue = products.fold<double>(0, (v,r) => v + ((r['quantity'] as num?)?.toDouble() ?? 0) * ((r['price'] as num?)?.toDouble() ?? 0));
+        final ranked = [...products]..sort((a,b) => (((b['quantity'] as num?)?.toInt() ?? 0) * ((b['price'] as num?)?.toDouble() ?? 0)).compareTo(((a['quantity'] as num?)?.toInt() ?? 0) * ((a['price'] as num?)?.toDouble() ?? 0)));
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          _InsightTile(label: hindi ? 'कुल प्रोडक्ट' : 'Products tracked', value: products.length.toString(), icon: Icons.inventory_2_outlined),
+          _InsightTile(label: hindi ? 'मौजूदा स्टॉक वैल्यू' : 'Current stock value', value: '₹${stockValue.toStringAsFixed(2)}', icon: Icons.price_check_outlined),
+          _InsightTile(label: hindi ? 'स्टॉक मूवमेंट एंट्री' : 'Stock movement entries', value: movements.length.toString(), icon: Icons.swap_vert_circle_outlined),
+          Text(hindi ? 'स्टॉक वैल्यू के अनुसार' : 'By current stock value', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+          if (ranked.isEmpty) Padding(padding: const EdgeInsets.all(18), child: Text(hindi ? 'अभी कोई प्रोडक्ट दर्ज नहीं है।' : 'No products recorded yet.')),
+          ...ranked.map((r) { final q=(r['quantity'] as num?)?.toInt() ?? 0; final p=(r['price'] as num?)?.toDouble() ?? 0; return Card(child: ListTile(title: Text((r['name']??'').toString()), subtitle: Text('${hindi ? 'मात्रा' : 'Qty'}: $q • ₹${p.toStringAsFixed(2)} / unit'), trailing: Text('₹${(q*p).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)))); }),
+          Padding(padding: const EdgeInsets.all(8), child: Text(hindi ? 'नोट: यह मौजूदा स्टॉक वैल्यू है, बिक्री का आंकड़ा नहीं।' : 'Note: This is current inventory value, not sales performance.', style: const TextStyle(fontSize: 11, color: Colors.grey))),
+        ]);
+      },
+    ),
+  );
+}
+
+class CustomerBalanceInsightsScreen extends StatelessWidget {
+  final bool hindi;
+  const CustomerBalanceInsightsScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(hindi ? 'ग्राहक बकाया इनसाइट्स' : 'Customer Balance Insights')),
+    body: FutureBuilder<List<Map<String,Object?>>>(
+      future: BusinessDatabase.instance.getInvoices(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError || !snap.hasData) return Center(child: Text(hindi ? 'डेटा लोड नहीं हुआ।' : 'Could not load customer balances.'));
+        final dueByCustomer=<String,double>{}; final countByCustomer=<String,int>{};
+        for(final r in snap.data!) { final due=((r['amount'] as num?)?.toDouble()??0)-((r['paid'] as num?)?.toDouble()??0); if(due>0.009){final name=(r['customer']??'').toString().trim();dueByCustomer[name]=(dueByCustomer[name]??0)+due;countByCustomer[name]=(countByCustomer[name]??0)+1;}}
+        final ranked=dueByCustomer.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+        final total=ranked.fold<double>(0,(v,e)=>v+e.value);
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          _InsightTile(label: hindi ? 'कुल ग्राहक बकाया' : 'Total customer due', value: '₹${total.toStringAsFixed(2)}', icon: Icons.account_balance_wallet_outlined),
+          _InsightTile(label: hindi ? 'बकाया वाले ग्राहक' : 'Customers with due', value: ranked.length.toString(), icon: Icons.people_outline),
+          if(ranked.isEmpty) Padding(padding: const EdgeInsets.all(20), child: Text(hindi ? 'कोई इनवॉइस बकाया दर्ज नहीं है।' : 'No outstanding invoice balances found.')),
+          ...ranked.map((e)=>Card(child:ListTile(leading:const Icon(Icons.person_outline,color:Color(0xFF2563A6)),title:Text(e.key.isEmpty?(hindi?'नाम नहीं दिया':'Unnamed customer'):e.key),subtitle:Text('${countByCustomer[e.key]??0} ${hindi?'बकाया इनवॉइस':'unpaid invoices'}'),trailing:Text('₹${e.value.toStringAsFixed(2)}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xFFD97706)))))),
+        ]);
+      },
+    ),
+  );
+}
+
+class SmartFraudErrorDetectionScreen extends StatelessWidget {
+  final bool hindi;
+  const SmartFraudErrorDetectionScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(hindi ? 'स्मार्ट एरर डिटेक्शन' : 'Smart Fraud & Error Detection')),
+    body: FutureBuilder<List<dynamic>>(
+      future: Future.wait([BusinessDatabase.instance.getInvoices(), BusinessDatabase.instance.getTransactions(), BusinessDatabase.instance.getProducts()]),
+      builder: (context, snap) {
+        if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ।':'Could not inspect records.'));
+        final invoices=snap.data![0] as List<Map<String,Object?>>; final tx=snap.data![1] as List<Map<String,Object?>>; final products=snap.data![2] as List<Map<String,Object?>>;
+        final issues=<String>[];
+        final seen=<String>{}; var duplicate=0; var invalidInvoice=0; var invalidPayment=0; var negativeStock=0;
+        for(final r in invoices){final no=(r['invoice_no']??'').toString().trim();if(no.isNotEmpty&&!seen.add(no))duplicate++;final amount=(r['amount'] as num?)?.toDouble()??0;final paid=(r['paid'] as num?)?.toDouble()??0;if(amount<0||paid<0||paid>amount+0.01)invalidInvoice++;}
+        for(final r in tx){if(((r['amount'] as num?)?.toDouble()??0)<0)invalidPayment++;}
+        for(final r in products){if(((r['quantity'] as num?)?.toInt()??0)<0)negativeStock++;}
+        void add(String label,int count,String detail){if(count>0)issues.add('$label: $count — $detail');}
+        add(hindi?'दोहराए गए इनवॉइस नंबर':'Duplicate invoice numbers',duplicate,hindi?'एक ही नंबर एक से अधिक बार मिला':'Same invoice number appears more than once');
+        add(hindi?'इनवॉइस राशि की गड़बड़ी':'Invoice amount inconsistencies',invalidInvoice,hindi?'राशि/भुगतान सीमा जांचें':'Check negative or overpaid invoice values');
+        add(hindi?'नेगेटिव पेमेंट एंट्री':'Negative payment entries',invalidPayment,hindi?'पेमेंट रिकॉर्ड जांचें':'Review transaction amounts');
+        add(hindi?'नेगेटिव स्टॉक':'Negative stock quantities',negativeStock,hindi?'प्रोडक्ट स्टॉक जांचें':'Review product quantities');
+        return ListView(padding:const EdgeInsets.all(14),children:[
+          _InsightTile(label:hindi?'जांचे गए रिकॉर्ड':'Records checked',value:(invoices.length+tx.length+products.length).toString(),icon:Icons.fact_check_outlined),
+          _InsightTile(label:hindi?'जांच में मिले संकेत':'Potential issues found',value:issues.length.toString(),icon:issues.isEmpty?Icons.verified_outlined:Icons.warning_amber_rounded),
+          if(issues.isEmpty) Card(child:ListTile(leading:const Icon(Icons.check_circle,color:Color(0xFF16865A)),title:Text(hindi?'कोई तय नियम वाली गड़बड़ी नहीं मिली।':'No rule-based inconsistencies found.'),subtitle:Text(hindi?'यह धोखाधड़ी न होने की गारंटी नहीं है।':'This does not guarantee that fraud is absent.'))),
+          ...issues.map((e)=>Card(child:ListTile(leading:const Icon(Icons.warning_amber_rounded,color:Color(0xFFD97706)),title:Text(e),subtitle:Text(hindi?'रिकॉर्ड को मैन्युअली सत्यापित करें।':'Please verify the affected records manually.')))),
+          Padding(padding:const EdgeInsets.all(8),child:Text(hindi?'यह स्क्रीन केवल स्पष्ट डेटा असंगतियां खोजती है; किसी व्यक्ति पर धोखाधड़ी का आरोप नहीं लगाती।':'This screen flags data inconsistencies only; it does not determine or accuse anyone of fraud.',style:const TextStyle(fontSize:11,color:Colors.grey))),
+        ]);
+      },
+    ),
+  );
+}
+
 class _DashboardScreenState extends State<DashboardScreen> {
   int tab = 0;
   final Color blue = const Color(0xFF1769C2);
@@ -3237,6 +3327,9 @@ void _showMore(bool hi) {
       (hi ? 'सप्लायर पेमेंट इनसाइट्स' : 'Supplier Payment Insights', hi ? 'सप्लायर को किए गए भुगतान का विश्लेषण' : 'Analyze supplier payments', Icons.payments_outlined, const Color(0xFF16865A)),
       (hi ? 'सैलरी पेमेंट इनसाइट्स' : 'Salary Payment Insights', hi ? 'कर्मचारियों की सैलरी का विश्लेषण' : 'Analyze salary payments', Icons.account_balance_wallet_outlined, const Color(0xFFD18A18)),
       (hi ? 'बिजनेस एक्टिविटी टाइमलाइन' : 'Business Activity Timeline', hi ? 'कारोबार की हाल की गतिविधियाँ' : 'Recent business activity in one timeline', Icons.timeline_outlined, const Color(0xFF2563A6)),
+      (hi ? 'प्रोडक्ट परफॉर्मेंस' : 'Product Performance Insights', hi ? 'प्रोडक्ट और मौजूदा स्टॉक वैल्यू' : 'Product inventory value and movement', Icons.inventory_outlined, const Color(0xFF0F8294)),
+      (hi ? 'ग्राहक बकाया इनसाइट्स' : 'Customer Balance Insights', hi ? 'ग्राहक के अनुसार कुल बकाया' : 'Outstanding balance by customer', Icons.account_balance_wallet_outlined, const Color(0xFFD18A18)),
+      (hi ? 'स्मार्ट एरर डिटेक्शन' : 'Smart Fraud & Error Detection', hi ? 'रिकॉर्ड की संभावित गड़बड़ियां' : 'Flag suspicious data inconsistencies', Icons.security_outlined, const Color(0xFFD97706)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -3340,6 +3433,12 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SalaryPaymentInsightsScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस एक्टिविटी टाइमलाइन' : 'Business Activity Timeline')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessActivityTimelineScreen(hindi: hi)));
+                          } else if (name == (hi ? 'प्रोडक्ट परफॉर्मेंस' : 'Product Performance Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductPerformanceInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'ग्राहक बकाया इनसाइट्स' : 'Customer Balance Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerBalanceInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'स्मार्ट एरर डिटेक्शन' : 'Smart Fraud & Error Detection')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartFraudErrorDetectionScreen(hindi: hi)));
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
                           } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
