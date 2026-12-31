@@ -3728,7 +3728,7 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompetitorMarketInsightsScreen(hindi: hi)));
                           } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CloudSyncScreen(hindi: hi)));
-                          else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
+                          } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
                             final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => BusinessManagerScreen(hindi: hi)));
                             if (changed == true && mounted) setState(() {});
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
