@@ -1,5 +1,6 @@
 from pathlib import Path
 import shutil
+from PIL import Image, ImageChops, ImageStat
 
 root = Path("android/app/src/main")
 res = root / "res"
@@ -14,36 +15,44 @@ if not icon_source.is_file() or not splash_source.is_file():
 shutil.copy2(icon_source, res / "drawable-nodpi" / "bbs_app_icon.jpg")
 shutil.copy2(splash_source, res / "drawable-nodpi" / "bbs_splash_screen.jpg")
 
-# Legacy launcher icon densities.
-for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
+# Prepare a tightly framed, launcher-friendly icon from the approved artwork.
+# Trim only the outer near-white margins, then center it on a clean square canvas.
+with Image.open(icon_source) as original:
+    icon = original.convert("RGB")
+    corner = Image.new("RGB", (1, 1), tuple(int(v) for v in ImageStat.Stat(icon.crop((0, 0, min(24, icon.width), min(24, icon.height)))).mean))
+    diff = ImageChops.difference(icon, corner.resize(icon.size))
+    mask = diff.convert("L").point(lambda value: 255 if value > 24 else 0)
+    bounds = mask.getbbox()
+    if bounds:
+        icon = icon.crop(bounds)
+    icon.thumbnail((430, 430), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (512, 512), (255, 255, 255, 255))
+    canvas.alpha_composite(icon.convert("RGBA"), ((512 - icon.width) // 2, (512 - icon.height) // 2))
+    icon_png = res / "drawable-nodpi" / "bbs_app_icon_foreground.png"
+    canvas.save(icon_png, format="PNG", optimize=True)
+
+# Generate density-specific launcher PNGs, replacing Flutter's default resources.
+density_sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+for density, size in density_sizes.items():
     target = res / f"mipmap-{density}"
     target.mkdir(parents=True, exist_ok=True)
-    # Remove Flutter's generated PNGs first; Android treats same-name PNG/JPG
-    # files as duplicate resources even when their extensions differ.
-    for generated in ("ic_launcher.png", "ic_launcher_round.png"):
-        stale = target / generated
-        if stale.exists():
-            stale.unlink()
-    shutil.copy2(icon_source, target / "ic_launcher.jpg")
-    shutil.copy2(icon_source, target / "ic_launcher_round.jpg")
+    rendered = canvas.resize((size, size), Image.Resampling.LANCZOS)
+    rendered.save(target / "ic_launcher.png", format="PNG", optimize=True)
+    rendered.save(target / "ic_launcher_round.png", format="PNG", optimize=True)
 
 (res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
-(res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+adaptive = """<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background"/>
-    <foreground android:drawable="@drawable/bbs_app_icon"/>
+    <foreground android:drawable="@drawable/bbs_app_icon_foreground"/>
 </adaptive-icon>
-""", encoding="utf-8")
-(res / "mipmap-anydpi-v26" / "ic_launcher_round.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background"/>
-    <foreground android:drawable="@drawable/bbs_app_icon"/>
-</adaptive-icon>
-""", encoding="utf-8")
+"""
+(res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text(adaptive, encoding="utf-8")
+(res / "mipmap-anydpi-v26" / "ic_launcher_round.xml").write_text(adaptive, encoding="utf-8")
 
 (res / "values").mkdir(parents=True, exist_ok=True)
 (res / "values" / "ic_launcher_background.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
-<resources><color name="ic_launcher_background">#101B34</color></resources>
+<resources><color name="ic_launcher_background">#FFFFFF</color></resources>
 """, encoding="utf-8")
 
 # Full approved portrait artwork for the native launch screen. No baked-in loading label.
