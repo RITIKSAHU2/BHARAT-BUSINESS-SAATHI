@@ -1365,6 +1365,157 @@ class _StockMovementScreenState extends State<StockMovementScreen> {
   }
 }
 
+class SmartInventoryAlertsScreen extends StatelessWidget {
+  final bool hindi;
+  const SmartInventoryAlertsScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) {
+    final hi = hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'स्मार्ट स्टॉक अलर्ट' : 'Smart Inventory Alerts')),
+      body: FutureBuilder<List<Map<String,Object?>>>(
+        future: BusinessDatabase.instance.getProducts(),
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) return const Center(child:CircularProgressIndicator());
+          if (snap.hasError) return Center(child:Text('${snap.error}'));
+          final products = snap.data ?? [];
+          final out = products.where((p) => ((p['quantity'] as num?)?.toInt() ?? 0) <= 0).toList();
+          final low = products.where((p) { final q=(p['quantity'] as num?)?.toInt() ?? 0; return q > 0 && q <= 5; }).toList();
+          return ListView(padding:const EdgeInsets.all(16), children:[
+            Row(children:[
+              Expanded(child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                const Icon(Icons.warning_amber_rounded,color:Colors.red), const SizedBox(height:8),
+                Text('${out.length}',style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900)),
+                Text(hi?'स्टॉक खत्म':'Out of stock'),
+              ])))),
+              const SizedBox(width:10),
+              Expanded(child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                const Icon(Icons.inventory_2_outlined,color:Color(0xFFD18A18)), const SizedBox(height:8),
+                Text('${low.length}',style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900)),
+                Text(hi?'कम स्टॉक (1–5)':'Low stock (1–5)'),
+              ])))),
+            ]),
+            const SizedBox(height:12),
+            Text(hi?'तुरंत ध्यान देने वाले प्रोडक्ट':'Products needing attention',style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+            if(out.isEmpty && low.isEmpty) Padding(padding:const EdgeInsets.all(20),child:Text(hi?'अभी कोई कम स्टॉक अलर्ट नहीं है।':'No low-stock alerts right now.')),
+            ...[...out,...low].map((p) {
+              final q=(p['quantity'] as num?)?.toInt() ?? 0;
+              final zero=q<=0;
+              return Card(child:ListTile(
+                leading:Icon(zero?Icons.error_outline:Icons.warning_amber_rounded,color:zero?Colors.red:Colors.orange),
+                title:Text(p['name'] as String? ?? ''),
+                subtitle:Text(zero?(hi?'स्टॉक उपलब्ध नहीं':'Out of stock'):(hi?'स्टॉक कम है — रीऑर्डर की जाँच करें':'Low stock — review reorder need')),
+                trailing:Text('$q',style:TextStyle(fontWeight:FontWeight.w900,fontSize:18,color:zero?Colors.red:Colors.orange)),
+              ));
+            }),
+            Padding(padding:const EdgeInsets.all(8),child:Text(hi?'अलर्ट की सीमा फिलहाल 5 या उससे कम यूनिट है।':'Alert threshold is currently 5 units or fewer.',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+class CustomerPurchaseHistoryScreen extends StatefulWidget {
+  final bool hindi;
+  const CustomerPurchaseHistoryScreen({super.key, required this.hindi});
+  @override
+  State<CustomerPurchaseHistoryScreen> createState() => _CustomerPurchaseHistoryScreenState();
+}
+class _CustomerPurchaseHistoryScreenState extends State<CustomerPurchaseHistoryScreen> {
+  late Future<List<dynamic>> data;
+  @override
+  void initState() { super.initState(); data=Future.wait([BusinessDatabase.instance.getCustomers(),BusinessDatabase.instance.getInvoices()]); }
+  @override
+  Widget build(BuildContext context) {
+    final hi=widget.hindi;
+    return Scaffold(
+      appBar:AppBar(title:Text(hi?'ग्राहक खरीद इतिहास':'Customer Purchase History')),
+      body:FutureBuilder<List<dynamic>>(future:data,builder:(context,snap) {
+        if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError||!snap.hasData)return Center(child:Text(hi?'रिकॉर्ड लोड नहीं हुए।':'Could not load records.'));
+        final customers=snap.data![0] as List<Map<String,Object?>>;
+        final invoices=snap.data![1] as List<Map<String,Object?>>;
+        if(customers.isEmpty && invoices.isEmpty)return Center(child:Text(hi?'अभी कोई ग्राहक रिकॉर्ड नहीं है।':'No customer records yet.'));
+        return ListView(padding:const EdgeInsets.all(12),children:[
+          ...customers.map((c) {
+            final name=c['name'] as String? ?? '';
+            final rows=invoices.where((i)=>(i['customer'] as String? ?? '')==name).toList();
+            final total=rows.fold<double>(0,(v,i)=>v+((i['amount'] as num?)?.toDouble()??0));
+            final paid=rows.fold<double>(0,(v,i)=>v+((i['paid'] as num?)?.toDouble()??0));
+            return Card(child:ExpansionTile(
+              leading:const CircleAvatar(child:Icon(Icons.person_outline)),
+              title:Text(name,style:const TextStyle(fontWeight:FontWeight.w800)),
+              subtitle:Text('${rows.length} ${hi?'इनवॉइस':'invoices'} • ₹${total.toStringAsFixed(0)} ${hi?'कुल बिल':'billed'}'),
+              children:[
+                if(rows.isEmpty) Padding(padding:const EdgeInsets.all(12),child:Text(hi?'कोई इनवॉइस नहीं':'No invoices recorded')),
+                ...rows.map((i) {
+                  final amount=(i['amount'] as num?)?.toDouble()??0;
+                  final received=(i['paid'] as num?)?.toDouble()??0;
+                  final date=DateTime.tryParse(i['created_at'] as String? ?? '');
+                  return ListTile(
+                    dense:true,
+                    title:Text('${i['invoice_no']} • ${i['description']}'),
+                    subtitle:Text(date==null?'':date.toLocal().toString().substring(0,10)),
+                    trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[
+                      Text('₹${amount.toStringAsFixed(0)}',style:const TextStyle(fontWeight:FontWeight.w800)),
+                      Text('${hi?'बाकी':'Due'} ₹${(amount-received).clamp(0,double.infinity).toStringAsFixed(0)}',style:const TextStyle(fontSize:10,color:Color(0xFFB7791F))),
+                    ]),
+                  );
+                }),
+                if(rows.isNotEmpty) Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:Align(alignment:Alignment.centerRight,child:Text('${hi?'प्राप्त':'Received'} ₹${paid.toStringAsFixed(0)}',style:const TextStyle(fontWeight:FontWeight.w700,color:Color(0xFF16865A))))),
+              ],
+            ));
+          }),
+        ]);
+      }),
+    );
+  }
+}
+
+class ProfitAnalysisScreen extends StatelessWidget {
+  final bool hindi;
+  const ProfitAnalysisScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) {
+    final hi=hindi;
+    return Scaffold(
+      appBar:AppBar(title:Text(hi?'कमाई और खर्च विश्लेषण':'Profit & Expense Analysis')),
+      body:FutureBuilder<List<dynamic>>(future:Future.wait([
+        BusinessDatabase.instance.getInvoices(),BusinessDatabase.instance.getPurchases(),BusinessDatabase.instance.getExpenses(),
+      ]),builder:(context,snap) {
+        if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError||!snap.hasData)return Center(child:Text(hi?'डेटा लोड नहीं हुआ।':'Could not load business data.'));
+        final invoices=snap.data![0] as List<Map<String,Object?>>;
+        final purchases=snap.data![1] as List<Map<String,Object?>>;
+        final expenses=snap.data![2] as List<Map<String,Object?>>;
+        final billed=invoices.fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));
+        final received=invoices.fold<double>(0,(v,r)=>v+((r['paid'] as num?)?.toDouble()??0));
+        final purchaseCost=purchases.fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));
+        final expenseCost=expenses.fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));
+        final outflow=purchaseCost+expenseCost;
+        final estimate=billed-outflow;
+        Widget metric(String label,double value,{Color color=const Color(0xFF1769C2)})=>Card(child:ListTile(title:Text(label),trailing:Text('₹${value.toStringAsFixed(0)}',style:TextStyle(fontWeight:FontWeight.w900,color:color))));
+        return ListView(padding:const EdgeInsets.all(16),children:[
+          Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(hi?'दर्ज बिल − खरीद − खर्च':'Recorded bills − purchases − expenses',style:const TextStyle(color:Color(0xFF718096))),
+            const SizedBox(height:8),
+            Text('₹${estimate.toStringAsFixed(2)}',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900,color:estimate>=0?const Color(0xFF16865A):Colors.red)),
+            Text(hi?'सरल अनुमान (प्रमाणित शुद्ध लाभ नहीं)':'Simple estimate (not certified net profit)',style:const TextStyle(fontSize:11,color:Color(0xFF718096))),
+          ]))),
+          const SizedBox(height:10),
+          metric(hi?'कुल इनवॉइस बिल':'Total invoiced',billed),
+          metric(hi?'इनवॉइस से प्राप्त':'Received against invoices',received,color:const Color(0xFF16865A)),
+          metric(hi?'कुल खरीद':'Recorded purchases',purchaseCost,color:const Color(0xFFD18A18)),
+          metric(hi?'अन्य दर्ज खर्च':'Other recorded expenses',expenseCost,color:Colors.red),
+          metric(hi?'कुल दर्ज आउटफ्लो':'Total recorded outflow',outflow,color:Colors.red),
+          Padding(padding:const EdgeInsets.all(8),child:Text(hi?'महत्वपूर्ण: यह केवल दर्ज इनवॉइस, खरीद और खर्च का सरल अंतर है। इसमें स्टॉक की वास्तविक लागत, बकाया वसूली, वेतन, टैक्स, रिटर्न और अन्य लागतें पूरी तरह शामिल नहीं हो सकतीं। इसे वास्तविक शुद्ध लाभ न मानें।':'Important: This is only the difference between recorded invoices, purchases and expenses. It may not fully include actual cost of goods sold, unpaid collections, salaries, taxes, returns or other costs. Do not treat it as actual net profit.',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))),
+        ]);
+      }),
+    );
+  }
+}
+
 class SuppliersScreen extends StatefulWidget {
   final bool hindi;
   const SuppliersScreen({super.key, required this.hindi});
@@ -2457,6 +2608,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'स्मार्ट बिजनेस सर्च' : 'Smart Business Search', hi ? 'ग्राहक, पेमेंट, स्टॉक और बिल खोजें' : 'Find customers, payments, stock and bills', Icons.search_rounded, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक फॉलो-अप' : 'Customer Follow-up', hi ? 'बकाया इनवॉइस वाले ग्राहक' : 'Customers with unpaid invoices', Icons.person_search_outlined, const Color(0xFFD18A18)),
       (hi ? 'बिजनेस हेल्थ स्कोर' : 'Business Health Score', hi ? 'रिकॉर्ड और बिजनेस संकेतक' : 'Record and business indicators', Icons.health_and_safety_outlined, const Color(0xFF0F8294)),
+      (hi ? 'स्मार्ट स्टॉक अलर्ट' : 'Smart Inventory Alerts', hi ? 'कम और खत्म होते स्टॉक की चेतावनी' : 'Low and out-of-stock product alerts', Icons.notification_important_outlined, const Color(0xFFD18A18)),
+      (hi ? 'ग्राहक खरीद इतिहास' : 'Customer Purchase History', hi ? 'हर ग्राहक के इनवॉइस और खरीद रिकॉर्ड' : 'Invoices and purchase records by customer', Icons.history_rounded, const Color(0xFF2563A6)),
+      (hi ? 'कमाई विश्लेषण' : 'Profit Analysis', hi ? 'दर्ज बिल, खरीद और खर्च का अंतर' : 'Compare recorded invoices, purchases and expenses', Icons.query_stats_rounded, const Color(0xFF16865A)),
       (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
@@ -2515,6 +2669,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerFollowUpScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस हेल्थ स्कोर' : 'Business Health Score')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessHealthScoreScreen(hindi: hi)));
+                          } else if (name == (hi ? 'स्मार्ट स्टॉक अलर्ट' : 'Smart Inventory Alerts')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartInventoryAlertsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'ग्राहक खरीद इतिहास' : 'Customer Purchase History')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerPurchaseHistoryScreen(hindi: hi)));
+                          } else if (name == (hi ? 'कमाई विश्लेषण' : 'Profit Analysis')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProfitAnalysisScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
