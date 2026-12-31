@@ -24,7 +24,7 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 13,
+      version: 14,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -42,6 +42,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, discount REAL NOT NULL DEFAULT 0, tax_rate REAL NOT NULL DEFAULT 0, tax_amount REAL NOT NULL DEFAULT 0, phone TEXT)');
         await db.execute('CREATE TABLE supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE competitor_observations (id INTEGER PRIMARY KEY AUTOINCREMENT, competitor TEXT NOT NULL, item_name TEXT NOT NULL, category TEXT, market_price REAL NOT NULL, note TEXT, observed_at TEXT NOT NULL)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -70,6 +71,7 @@ class BusinessDatabase {
         if (oldVersion < 11) await db.execute('ALTER TABLE transactions ADD COLUMN phone TEXT');
         if (oldVersion < 12) { await db.execute('ALTER TABLE transactions ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0'); await db.execute('CREATE TABLE IF NOT EXISTS transaction_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_id INTEGER NOT NULL, action TEXT NOT NULL, old_title TEXT, new_title TEXT, old_amount REAL, new_amount REAL, old_phone TEXT, new_phone TEXT, reason TEXT, changed_at TEXT NOT NULL)'); }
         if (oldVersion < 13) await db.execute('ALTER TABLE invoices ADD COLUMN phone TEXT');
+        if (oldVersion < 14) await db.execute('CREATE TABLE IF NOT EXISTS competitor_observations (id INTEGER PRIMARY KEY AUTOINCREMENT, competitor TEXT NOT NULL, item_name TEXT NOT NULL, category TEXT, market_price REAL NOT NULL, note TEXT, observed_at TEXT NOT NULL)');
       },
     );
   }
@@ -202,6 +204,10 @@ class BusinessDatabase {
     ORDER BY activity_at DESC LIMIT 100
   """);
 
+  Future<int> addCompetitorObservation(String competitor, String itemName, String category, double marketPrice, String note) => _database!.insert('competitor_observations', {'competitor': competitor.trim(), 'item_name': itemName.trim(), 'category': category.trim(), 'market_price': marketPrice, 'note': note.trim(), 'observed_at': DateTime.now().toIso8601String()});
+  Future<List<Map<String, Object?>>> getCompetitorObservations() => _database!.query('competitor_observations', orderBy: 'observed_at DESC');
+  Future<int> deleteCompetitorObservation(int id) => _database!.delete('competitor_observations', where: 'id = ?', whereArgs: [id]);
+
   Future<List<Map<String, Object?>>> getEmployees() => _database!.query('employees', orderBy: 'name COLLATE NOCASE ASC');
   Future<int> addEmployee(String name, String role, String phone, double salary) => _database!.insert('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary, 'created_at': DateTime.now().toIso8601String()});
   Future<int> recordSalary(int id, String name, double amount, String month) => _database!.insert('salary_records', {'employee_id': id, 'employee_name': name, 'amount': amount, 'month': month, 'paid_at': DateTime.now().toIso8601String()});
@@ -213,7 +219,7 @@ class BusinessDatabase {
   Future<int> updateEmployee(int id, String name, String role, String phone, double salary) => _database!.update('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary}, where: 'id = ?', whereArgs: [id]);
   Future<int> deleteEmployee(int id) => _database!.delete('employees', where: 'id = ?', whereArgs: [id]);
   Future<List<Map<String, Object?>>> getAttendance() => _database!.query('attendance', orderBy: 'day DESC');
-  static const List<String> _backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders'];
+  static const List<String> _backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders','competitor_observations'];
   Future<String> exportBackupJson() async {
     final data = <String, dynamic>{'app':'Bharat Business Saathi','format_version':1,'created_at':DateTime.now().toIso8601String(),'tables':<String,dynamic>{}};
     final tables = data['tables'] as Map<String,dynamic>;
@@ -3055,6 +3061,99 @@ class SmartFraudErrorDetectionScreen extends StatelessWidget {
   );
 }
 
+
+class CompetitorMarketInsightsScreen extends StatefulWidget {
+  final bool hindi;
+  const CompetitorMarketInsightsScreen({super.key, required this.hindi});
+  @override
+  State<CompetitorMarketInsightsScreen> createState() => _CompetitorMarketInsightsScreenState();
+}
+class _CompetitorMarketInsightsScreenState extends State<CompetitorMarketInsightsScreen> {
+  final competitor = TextEditingController();
+  final item = TextEditingController();
+  final category = TextEditingController();
+  final price = TextEditingController();
+  final note = TextEditingController();
+  bool saving = false;
+  @override
+  void dispose() { competitor.dispose(); item.dispose(); category.dispose(); price.dispose(); note.dispose(); super.dispose(); }
+  Future<void> addObservation() async {
+    final amount = double.tryParse(price.text.trim());
+    if (competitor.text.trim().isEmpty || item.text.trim().isEmpty || amount == null || amount < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.hindi ? 'प्रतिस्पर्धी, प्रोडक्ट और सही कीमत भरें।' : 'Enter competitor, product and a valid price.')));
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      await BusinessDatabase.instance.addCompetitorObservation(competitor.text, item.text, category.text, amount, note.text);
+      competitor.clear(); item.clear(); category.clear(); price.clear(); note.clear();
+      if (mounted) setState(() {});
+    } finally { if (mounted) setState(() => saving = false); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.hindi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights')),
+    body: FutureBuilder<List<dynamic>>(
+      future: Future.wait([BusinessDatabase.instance.getCompetitorObservations(), BusinessDatabase.instance.getProducts()]),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError || !snap.hasData) return Center(child: Text(widget.hindi ? 'मार्केट डेटा लोड नहीं हुआ।' : 'Could not load market data.'));
+        final observations = snap.data![0] as List<Map<String,Object?>>;
+        final products = snap.data![1] as List<Map<String,Object?>>;
+        final ownPrices = <String,double>{};
+        for (final p in products) { ownPrices[(p['name'] ?? '').toString().trim().toLowerCase()] = (p['price'] as num?)?.toDouble() ?? 0; }
+        final compared = observations.where((o) => ownPrices.containsKey((o['item_name'] ?? '').toString().trim().toLowerCase())).toList();
+        final avgGap = compared.isEmpty ? 0.0 : compared.fold<double>(0,(s,o) => s + (((o['market_price'] as num?)?.toDouble() ?? 0) - (ownPrices[(o['item_name'] ?? '').toString().trim().toLowerCase()] ?? 0))) / compared.length;
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(widget.hindi ? 'नई मार्केट जानकारी जोड़ें' : 'Add a market observation', style: const TextStyle(fontWeight: FontWeight.w800,fontSize:16)),
+            const SizedBox(height: 10),
+            TextField(controller: competitor, decoration: InputDecoration(labelText: widget.hindi ? 'प्रतिस्पर्धी / दुकान का नाम' : 'Competitor / shop name', border: const OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: item, decoration: InputDecoration(labelText: widget.hindi ? 'प्रोडक्ट / सेवा का नाम' : 'Product / service name', border: const OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: category, decoration: InputDecoration(labelText: widget.hindi ? 'कैटेगरी (वैकल्पिक)' : 'Category (optional)', border: const OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: widget.hindi ? 'मार्केट कीमत (₹)' : 'Market price (₹)', border: const OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: note, maxLines: 2, decoration: InputDecoration(labelText: widget.hindi ? 'नोट / जानकारी (वैकल्पिक)' : 'Note / observation (optional)', border: const OutlineInputBorder())),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: saving ? null : addObservation, icon: const Icon(Icons.add), label: Text(widget.hindi ? 'जानकारी सेव करें' : 'Save observation'))),
+          ]))),
+          Row(children: [
+            Expanded(child: _InsightTile(label: widget.hindi ? 'सेव मार्केट रिकॉर्ड' : 'Saved observations', value: '${observations.length}', icon: Icons.storefront_outlined)),
+            const SizedBox(width: 8),
+            Expanded(child: _InsightTile(label: widget.hindi ? 'तुलना वाले रिकॉर्ड' : 'Comparable records', value: '${compared.length}', icon: Icons.compare_arrows)),
+          ]),
+          if (compared.isNotEmpty) Card(child: ListTile(
+            leading: const Icon(Icons.insights_outlined,color: Color(0xFF1769C2)),
+            title: Text(widget.hindi ? 'औसत मार्केट-आपकी कीमत अंतर' : 'Average market vs your price gap'),
+            subtitle: Text(widget.hindi ? 'सिर्फ समान नाम वाले सेव प्रोडक्ट की तुलना' : 'Only saved products with matching names are compared'),
+            trailing: Text('₹${avgGap.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w900)),
+          )),
+          Padding(padding: const EdgeInsets.fromLTRB(4,12,4,6), child: Text(widget.hindi ? 'सेव की गई मार्केट जानकारी' : 'Saved market observations', style: const TextStyle(fontSize:16,fontWeight:FontWeight.w800))),
+          if (observations.isEmpty) Padding(padding: const EdgeInsets.all(18), child: Text(widget.hindi ? 'अभी कोई मार्केट जानकारी सेव नहीं है।' : 'No market observations saved yet.')),
+          ...observations.map((o) {
+            final name = (o['item_name'] ?? '').toString();
+            final key = name.trim().toLowerCase();
+            final own = ownPrices[key];
+            final market = (o['market_price'] as num?)?.toDouble() ?? 0;
+            final date = DateTime.tryParse((o['observed_at'] ?? '').toString());
+            return Card(child: ListTile(
+              leading: const Icon(Icons.store_mall_directory_outlined,color:Color(0xFF1769C2)),
+              title: Text('${o['competitor']} • $name', maxLines:2, overflow:TextOverflow.ellipsis),
+              subtitle: Text('${widget.hindi ? 'मार्केट कीमत' : 'Market price'}: ₹${market.toStringAsFixed(2)}${own == null ? '' : '  •  ${widget.hindi ? 'आपकी कीमत' : 'Your price'}: ₹${own.toStringAsFixed(2)}'}${(o['note'] ?? '').toString().isEmpty ? '' : '\n${o['note']}'}${date == null ? '' : '\n${date.day}/${date.month}/${date.year}'}'),
+              isThreeLine: true,
+              trailing: IconButton(tooltip: widget.hindi ? 'हटाएँ' : 'Delete', icon: const Icon(Icons.delete_outline,color:Colors.red), onPressed: () async { await BusinessDatabase.instance.deleteCompetitorObservation((o['id'] as num).toInt()); if(mounted) setState(() {}); }),
+            ));
+          }),
+          Padding(padding: const EdgeInsets.all(8), child: Text(widget.hindi ? 'नोट: कीमतें आप स्वयं दर्ज करते हैं। यह लाइव इंटरनेट मार्केट स्कैन नहीं है; तुलना केवल समान नाम वाले आपके सेव प्रोडक्ट से होती है।' : 'Note: Prices are entered by you. This is not a live internet market scan; comparisons use only your saved products with matching names.', style: const TextStyle(fontSize:11,color:Colors.grey))),
+        ]);
+      },
+    ),
+  );
+}
+
 class _DashboardScreenState extends State<DashboardScreen> {
   int tab = 0;
   final Color blue = const Color(0xFF1769C2);
@@ -3330,6 +3429,7 @@ void _showMore(bool hi) {
       (hi ? 'प्रोडक्ट परफॉर्मेंस' : 'Product Performance Insights', hi ? 'प्रोडक्ट और मौजूदा स्टॉक वैल्यू' : 'Product inventory value and movement', Icons.inventory_outlined, const Color(0xFF0F8294)),
       (hi ? 'ग्राहक बकाया इनसाइट्स' : 'Customer Balance Insights', hi ? 'ग्राहक के अनुसार कुल बकाया' : 'Outstanding balance by customer', Icons.account_balance_wallet_outlined, const Color(0xFFD18A18)),
       (hi ? 'स्मार्ट एरर डिटेक्शन' : 'Smart Fraud & Error Detection', hi ? 'रिकॉर्ड की संभावित गड़बड़ियां' : 'Flag suspicious data inconsistencies', Icons.security_outlined, const Color(0xFFD97706)),
+      (hi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights', hi ? 'मार्केट कीमतें दर्ज करें और तुलना करें' : 'Record market prices and compare with your products', Icons.store_mall_directory_outlined, const Color(0xFF0F8294)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -3439,6 +3539,8 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerBalanceInsightsScreen(hindi: hi)));
                           } else if (name == (hi ? 'स्मार्ट एरर डिटेक्शन' : 'Smart Fraud & Error Detection')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartFraudErrorDetectionScreen(hindi: hi)));
+                          } else if (name == (hi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompetitorMarketInsightsScreen(hindi: hi)));
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
                           } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
