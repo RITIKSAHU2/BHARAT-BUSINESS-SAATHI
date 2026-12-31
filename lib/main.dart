@@ -917,6 +917,169 @@ class _SmartPaymentDashboardScreenState extends State<SmartPaymentDashboardScree
 }
 
 
+
+class SmartBusinessSearchScreen extends StatefulWidget {
+  final bool hindi;
+  const SmartBusinessSearchScreen({super.key, required this.hindi});
+  @override
+  State<SmartBusinessSearchScreen> createState() => _SmartBusinessSearchScreenState();
+}
+class _SmartBusinessSearchScreenState extends State<SmartBusinessSearchScreen> {
+  final controller = TextEditingController();
+  late Future<List<dynamic>> records;
+  @override
+  void initState() { super.initState(); records = _load(); }
+  Future<List<dynamic>> _load() => Future.wait([
+    BusinessDatabase.instance.getCustomers(), BusinessDatabase.instance.getProducts(),
+    BusinessDatabase.instance.getTransactions(), BusinessDatabase.instance.getInvoices(),
+    BusinessDatabase.instance.getSuppliers(),
+  ]);
+  @override
+  void dispose() { controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(appBar: AppBar(title: Text(hi ? 'स्मार्ट बिजनेस सर्च' : 'Smart Business Search')),
+      body: Column(children: [
+        Padding(padding: const EdgeInsets.all(14), child: TextField(controller: controller,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: hi ? 'नाम, मोबाइल, प्रोडक्ट या इनवॉइस खोजें' : 'Search name, phone, product or invoice', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)), suffixIcon: IconButton(onPressed: () { controller.clear(); setState(() {}); }, icon: const Icon(Icons.close))))),
+        Expanded(child: FutureBuilder<List<dynamic>>(future: records, builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snap.hasError || !snap.hasData) return Center(child: Text(hi ? 'डेटा लोड नहीं हुआ।' : 'Could not load records.'));
+          final q = controller.text.trim().toLowerCase();
+          if (q.isEmpty) return Center(child: Text(hi ? 'खोजने के लिए ऊपर लिखें।' : 'Type above to search your business records.'));
+          final groups = <(String, IconData, List<Map<String,Object?>>)>[
+            (hi ? 'ग्राहक' : 'Customers', Icons.people_outline, (snap.data![0] as List<Map<String,Object?>>).where((r) => '${r['name']} ${r['phone']}'.toLowerCase().contains(q)).toList()),
+            (hi ? 'प्रोडक्ट' : 'Products', Icons.inventory_2_outlined, (snap.data![1] as List<Map<String,Object?>>).where((r) => '${r['name']}'.toLowerCase().contains(q)).toList()),
+            (hi ? 'पेमेंट' : 'Payments', Icons.payments_outlined, (snap.data![2] as List<Map<String,Object?>>).where((r) => '${r['title']} ${r['phone']}'.toLowerCase().contains(q)).toList()),
+            (hi ? 'इनवॉइस' : 'Invoices', Icons.receipt_long_outlined, (snap.data![3] as List<Map<String,Object?>>).where((r) => '${r['invoice_no']} ${r['customer']} ${r['phone']}'.toLowerCase().contains(q)).toList()),
+            (hi ? 'सप्लायर' : 'Suppliers', Icons.local_shipping_outlined, (snap.data![4] as List<Map<String,Object?>>).where((r) => '${r['name']} ${r['phone']}'.toLowerCase().contains(q)).toList()),
+          ];
+          final count = groups.fold<int>(0, (v,g) => v + g.$3.length);
+          if (count == 0) return Center(child: Text(hi ? 'कोई मिलान वाला रिकॉर्ड नहीं मिला।' : 'No matching records found.'));
+          return ListView(padding: const EdgeInsets.fromLTRB(12,0,12,16), children: groups.where((g)=>g.$3.isNotEmpty).expand((g) => [
+            Padding(padding: const EdgeInsets.fromLTRB(4,12,4,4), child: Text('${g.$1} (${g.$3.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+            ...g.$3.take(30).map((r) => Card(child: ListTile(leading: Icon(g.$2, color: const Color(0xFF1769C2)), title: Text((r['name'] ?? r['title'] ?? r['customer'] ?? '—').toString()), subtitle: Text((r['phone'] ?? r['invoice_no'] ?? (r['quantity'] != null ? 'Stock: ${r['quantity']}' : '')).toString()), trailing: Text(r['amount'] is num ? '₹${(r['amount'] as num).toStringAsFixed(0)}' : '')))),
+          ]).toList());
+        })),
+      ]));
+  }
+}
+
+class CustomerFollowUpScreen extends StatefulWidget {
+  final bool hindi;
+  const CustomerFollowUpScreen({super.key, required this.hindi});
+  @override
+  State<CustomerFollowUpScreen> createState() => _CustomerFollowUpScreenState();
+}
+class _CustomerFollowUpScreenState extends State<CustomerFollowUpScreen> {
+  late Future<List<dynamic>> data;
+  @override
+  void initState() { super.initState(); data = Future.wait([BusinessDatabase.instance.getCustomers(), BusinessDatabase.instance.getInvoices()]); }
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(appBar: AppBar(title: Text(hi ? 'ग्राहक फॉलो-अप' : 'Customer Follow-up Manager')),
+      body: FutureBuilder<List<dynamic>>(future: data, builder: (context,snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child:CircularProgressIndicator());
+        if (snap.hasError || !snap.hasData) return Center(child:Text(hi?'डेटा लोड नहीं हुआ।':'Could not load records.'));
+        final customers = snap.data![0] as List<Map<String,Object?>>;
+        final invoices = snap.data![1] as List<Map<String,Object?>>;
+        final dueByName = <String,double>{};
+        for (final inv in invoices) {
+          final due = (((inv['amount'] as num?)?.toDouble() ?? 0) - ((inv['paid'] as num?)?.toDouble() ?? 0)).clamp(0,double.infinity).toDouble();
+          if (due > 0.009) dueByName[inv['customer'] as String] = (dueByName[inv['customer'] as String] ?? 0) + due;
+        }
+        final dueCustomers = customers.where((c)=>(dueByName[c['name']] ?? 0)>0).toList()
+          ..sort((a,b)=>(dueByName[b['name']]??0).compareTo(dueByName[a['name']]??0));
+        final totalDue = dueByName.values.fold<double>(0,(v,a)=>v+a);
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Card(child: Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(hi?'फॉलो-अप सारांश':'Follow-up summary',style:const TextStyle(fontWeight:FontWeight.w800)),
+            const SizedBox(height:8),
+            Text('₹${totalDue.toStringAsFixed(2)}',style:const TextStyle(fontSize:26,fontWeight:FontWeight.w900,color:Color(0xFFB7791F))),
+            Text(hi?'${dueCustomers.length} ग्राहकों से इनवॉइस पेमेंट बाकी':'Invoice payments pending from ${dueCustomers.length} customers'),
+          ]))),
+          const SizedBox(height:12),
+          Text(hi?'फॉलो-अप सूची':'Customers to follow up',style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+          if(dueCustomers.isEmpty) Padding(padding:const EdgeInsets.all(18),child:Text(hi?'अभी किसी ग्राहक का इनवॉइस बकाया नहीं है।':'No customer invoice dues at the moment.')),
+          ...dueCustomers.map((c) {
+            final phone = (c['phone'] as String?) ?? '';
+            final due = dueByName[c['name']] ?? 0;
+            return Card(child:ListTile(
+              leading:const CircleAvatar(child:Icon(Icons.person_outline)),
+              title:Text(c['name'] as String,style:const TextStyle(fontWeight:FontWeight.w700)),
+              subtitle:Text(phone.isEmpty?(hi?'मोबाइल नंबर उपलब्ध नहीं':'No mobile number saved'):phone),
+              isThreeLine:true,
+              trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[
+                Text('₹${due.toStringAsFixed(0)}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xFFB7791F))),
+                Text(hi?'बकाया':'Due',style:const TextStyle(fontSize:10)),
+              ]),
+              onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>InvoiceCenterScreen(hindi:hi,customer:c['name'] as String))),
+            ));
+          }),
+          const SizedBox(height:8),
+          Text(hi?'नोट: सूची इनवॉइस के वास्तविक बकाया से बनी है; यह भुगतान की देरी या तारीख का दावा नहीं करती।':'Note: This list uses actual unpaid invoice balances; it does not infer payment delays or due dates.',style:const TextStyle(fontSize:11,color:Color(0xFF718096))),
+        ]);
+      }));
+  }
+}
+
+class BusinessHealthScoreScreen extends StatelessWidget {
+  final bool hindi;
+  const BusinessHealthScoreScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) {
+    final hi = hindi;
+    return Scaffold(appBar:AppBar(title:Text(hi?'बिजनेस हेल्थ स्कोर':'Business Health Score')),
+      body:FutureBuilder<List<dynamic>>(future:Future.wait([
+        BusinessDatabase.instance.getTransactions(),BusinessDatabase.instance.getInvoices(),
+        BusinessDatabase.instance.getProducts(),BusinessDatabase.instance.getCustomers(),
+        BusinessDatabase.instance.getExpenses(),
+      ]),builder:(context,snap){
+        if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError||!snap.hasData)return Center(child:Text(hi?'डेटा लोड नहीं हुआ।':'Could not load business data.'));
+        final tx=snap.data![0] as List<Map<String,Object?>>;
+        final invoices=snap.data![1] as List<Map<String,Object?>>;
+        final products=snap.data![2] as List<Map<String,Object?>>;
+        final customers=snap.data![3] as List<Map<String,Object?>>;
+        final expenses=snap.data![4] as List<Map<String,Object?>>;
+        final received=tx.where((r)=>r['kind']=='payment_in').fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));
+        final paid=tx.where((r)=>r['kind']=='payment_out').fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));
+        final due=invoices.fold<double>(0,(v,r)=>v+(((r['amount'] as num?)?.toDouble()??0)-((r['paid'] as num?)?.toDouble()??0)).clamp(0,double.infinity).toDouble());
+        final low=products.where((r)=>((r['quantity'] as num?)?.toInt()??0)<=5).length;
+        final populated=customers.isNotEmpty&&products.isNotEmpty&&tx.isNotEmpty;
+        final collectionRate=invoices.fold<double>(0,(v,r)=>v+((r['paid'] as num?)?.toDouble()??0));
+        final invoiceTotal=invoices.fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));
+        final collectionPct=invoiceTotal<=0?0:(collectionRate/invoiceTotal).clamp(0,1).toDouble();
+        final score=(populated?20:0)+(customers.isNotEmpty?10:0)+(products.isNotEmpty?10:0)+(tx.isNotEmpty?10:0)+(due==0?15:due<5000?10:due<20000?5:0)+(low==0?10:low<=3?5:0)+(received>=paid?10:5)+(collectionPct*15).round();
+        final metrics=< (String,String,int,Color)>[
+          (hi?'ग्राहक रिकॉर्ड':'Customer records','${customers.length}',customers.isNotEmpty?10:0,const Color(0xFF1769C2)),
+          (hi?'प्रोडक्ट रिकॉर्ड':'Product records','${products.length}',products.isNotEmpty?10:0,const Color(0xFF0F8294)),
+          (hi?'पेमेंट एंट्री':'Payment entries','${tx.length}',tx.isNotEmpty?10:0,const Color(0xFF16865A)),
+          (hi?'इनवॉइस कलेक्शन':'Invoice collection','${(collectionPct*100).round()}%',(collectionPct*15).round(),const Color(0xFF7C3AED)),
+          (hi?'कम स्टॉक वाले प्रोडक्ट':'Low-stock products','$low',low==0?10:low<=3?5:0,const Color(0xFFD18A18)),
+        ];
+        return ListView(padding:const EdgeInsets.all(16),children:[
+          Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(children:[
+            Text(hi?'रिकॉर्ड-आधारित संकेतक':'Record-based indicator',style:const TextStyle(color:Color(0xFF718096))),
+            const SizedBox(height:8),
+            Text('$score / 100',style:const TextStyle(fontSize:36,fontWeight:FontWeight.w900,color:Color(0xFF1769C2))),
+            Text(hi?'यह वित्तीय सलाह या प्रमाणित रेटिंग नहीं है।':'This is not financial advice or a certified rating.',style:const TextStyle(fontSize:11,color:Color(0xFF718096))),
+          ]))),
+          const SizedBox(height:12),
+          ...metrics.map((m)=>Card(child:ListTile(leading:Icon(Icons.insights,color:m.$4),title:Text(m.$1),subtitle:Text(hi?'स्कोर योगदान: ${m.$3}':'Score contribution: ${m.$3}'),trailing:Text(m.$2,style:const TextStyle(fontWeight:FontWeight.w800))))),
+          Card(child:ListTile(leading:const Icon(Icons.account_balance_wallet_outlined),title:Text(hi?'इनवॉइस बकाया':'Outstanding invoice balance'),trailing:Text('₹${due.toStringAsFixed(0)}'))),
+          Card(child:ListTile(leading:const Icon(Icons.receipt_long_outlined),title:Text(hi?'कुल दर्ज खर्च':'Recorded expenses'),trailing:Text('₹${expenses.fold<double>(0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0)).toStringAsFixed(0)}'))),
+          Card(child:ListTile(leading:const Icon(Icons.payments_outlined),title:Text(hi?'प्राप्त − किए गए पेमेंट':'Received − outgoing payments'),trailing:Text('₹${(received-paid).toStringAsFixed(0)}'))),
+          Padding(padding:const EdgeInsets.all(8),child:Text(hi?'स्कोर केवल रिकॉर्ड की उपलब्धता, इनवॉइस कलेक्शन और स्टॉक संकेतों का सरल सार है। इसे अकेले बिजनेस की सफलता या लाभ का माप न मानें।':'The score is a simple summary of record completeness, invoice collection and stock signals. Do not treat it alone as a measure of business success or profitability.',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))),
+        ]);
+      }));
+  }
+}
+
+
 class ProductsScreen extends StatefulWidget {
   final bool hindi;
   const ProductsScreen({super.key, required this.hindi});
@@ -2063,7 +2226,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       appBar: AppBar(
         title: Text('BHARAT BUSINESS SAATHI', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: blue)),
         actions: [
-          IconButton(tooltip: hi ? 'खोजें' : 'Search', onPressed: () => _notice(hi ? 'Smart Search अगले चरण में जोड़ा जाएगा।' : 'Smart Search is planned for a later phase.'), icon: const Icon(Icons.search)),
+          IconButton(tooltip: hi ? 'खोजें' : 'Search', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartBusinessSearchScreen(hindi: hi))), icon: const Icon(Icons.search)),
           IconButton(tooltip: hi ? 'सूचनाएँ' : 'Notifications', onPressed: () => _notice(hi ? 'अभी कोई नई सूचना नहीं है।' : 'No new notifications.'), icon: const Icon(Icons.notifications_none)),
         ],
       ),
@@ -2291,6 +2454,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final items = <(String, String, IconData, Color)>[
       (hi ? 'पेमेंट बाकी' : 'Payments Due', hi ? 'ग्राहकों से लेना बाकी' : 'Outstanding customer invoices', Icons.pending_actions_outlined, const Color(0xFFD97706)),
       (hi ? 'स्मार्ट पेमेंट डैशबोर्ड' : 'Smart Payment Dashboard', hi ? 'प्राप्त, किए गए पेमेंट और बकाया का विश्लेषण' : 'Received, outgoing and due payment insights', Icons.account_balance_wallet_rounded, const Color(0xFF16865A)),
+      (hi ? 'स्मार्ट बिजनेस सर्च' : 'Smart Business Search', hi ? 'ग्राहक, पेमेंट, स्टॉक और बिल खोजें' : 'Find customers, payments, stock and bills', Icons.search_rounded, const Color(0xFF2563A6)),
+      (hi ? 'ग्राहक फॉलो-अप' : 'Customer Follow-up', hi ? 'बकाया इनवॉइस वाले ग्राहक' : 'Customers with unpaid invoices', Icons.person_search_outlined, const Color(0xFFD18A18)),
+      (hi ? 'बिजनेस हेल्थ स्कोर' : 'Business Health Score', hi ? 'रिकॉर्ड और बिजनेस संकेतक' : 'Record and business indicators', Icons.health_and_safety_outlined, const Color(0xFF0F8294)),
       (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
@@ -2343,6 +2509,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi, dueOnly: true)));
                           } else if (name == (hi ? 'स्मार्ट पेमेंट डैशबोर्ड' : 'Smart Payment Dashboard')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartPaymentDashboardScreen(hindi: hi)));
+                          } else if (name == (hi ? 'स्मार्ट बिजनेस सर्च' : 'Smart Business Search')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartBusinessSearchScreen(hindi: hi)));
+                          } else if (name == (hi ? 'ग्राहक फॉलो-अप' : 'Customer Follow-up')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerFollowUpScreen(hindi: hi)));
+                          } else if (name == (hi ? 'बिजनेस हेल्थ स्कोर' : 'Business Health Score')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessHealthScoreScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
