@@ -267,16 +267,135 @@ class _BusinessBackupScreenState extends State<BusinessBackupScreen> {
   ]));
 }
 
+
 class CustomerLedgerScreen extends StatelessWidget {
   final bool hindi;
-  const CustomerLedgerScreen({super.key,required this.hindi});
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'ग्राहक लेजर':'Customer Ledger')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getCustomers(),BusinessDatabase.instance.getInvoices()]),builder:(context,s){if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError)return Center(child:Text('Error: ${s.error}'));final customers=s.data![0] as List<Map<String,Object?>>;final invoices=s.data![1] as List<Map<String,Object?>>;if(customers.isEmpty)return Center(child:Text(hindi?'अभी कोई ग्राहक नहीं है।':'No customers yet.'));return ListView.builder(padding:const EdgeInsets.all(12),itemCount:customers.length,itemBuilder:(context,i){final c=customers[i];final name=(c['name']??'').toString();final rows=invoices.where((x)=>(x['customer']??'').toString()==name).toList();final billed=rows.fold<double>(0,(a,x)=>a+((x['amount'] as num?)?.toDouble()??0));final paid=rows.fold<double>(0,(a,x)=>a+((x['paid'] as num?)?.toDouble()??0));final due=billed-paid;return Card(child:ExpansionTile(title:Text(name,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${hindi?'बिल':'Bills'}: ${rows.length}  •  ${hindi?'बकाया':'Due'}: ₹${due.toStringAsFixed(2)}'),children:[Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${hindi?'कुल बिल':'Billed'}: ₹${billed.toStringAsFixed(2)}'),Text('${hindi?'प्राप्त':'Received'}: ₹${paid.toStringAsFixed(2)}'),Text('${hindi?'बाकी':'Outstanding'}: ₹${due.toStringAsFixed(2)}',style:TextStyle(fontWeight:FontWeight.bold,color:due>0?Colors.deepOrange:Colors.green)),const Divider(),...rows.map((x)=>ListTile(dense:true,title:Text('${x['invoice_no']} • ${x['description']}'),subtitle:Text('${x['created_at']}'),trailing:Text('₹${((x['amount'] as num?)?.toDouble()??0).toStringAsFixed(2)}')))]))]));});});
+  const CustomerLedgerScreen({super.key, required this.hindi});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(hindi ? 'ग्राहक लेजर' : 'Customer Ledger')),
+      body: FutureBuilder<List<dynamic>>(
+        future: Future.wait([
+          BusinessDatabase.instance.getCustomers(),
+          BusinessDatabase.instance.getInvoices(),
+        ]),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) return Center(child: Text('Error: ${snapshot.error}'));
+          final customers = snapshot.data![0] as List<Map<String, Object?>>;
+          final invoices = snapshot.data![1] as List<Map<String, Object?>>;
+          if (customers.isEmpty) {
+            return Center(child: Text(hindi ? 'अभी कोई ग्राहक नहीं है।' : 'No customers yet.'));
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: customers.length,
+            itemBuilder: (context, index) {
+              final customer = customers[index];
+              final name = (customer['name'] ?? '').toString();
+              final rows = invoices.where((row) => (row['customer'] ?? '').toString() == name).toList();
+              final billed = rows.fold<double>(0, (sum, row) => sum + ((row['amount'] as num?)?.toDouble() ?? 0));
+              final paid = rows.fold<double>(0, (sum, row) => sum + ((row['paid'] as num?)?.toDouble() ?? 0));
+              final due = billed - paid;
+              return Card(
+                child: ExpansionTile(
+                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${hindi ? 'बिल' : 'Bills'}: ${rows.length} • ${hindi ? 'बकाया' : 'Due'}: ₹${due.toStringAsFixed(2)}'),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${hindi ? 'कुल बिल' : 'Billed'}: ₹${billed.toStringAsFixed(2)}'),
+                          Text('${hindi ? 'प्राप्त' : 'Received'}: ₹${paid.toStringAsFixed(2)}'),
+                          Text('${hindi ? 'बाकी' : 'Outstanding'}: ₹${due.toStringAsFixed(2)}'),
+                          const Divider(),
+                          ...rows.map((row) => ListTile(
+                            dense: true,
+                            title: Text('${row['invoice_no']} • ${row['description']}'),
+                            subtitle: Text('${row['created_at']}'),
+                            trailing: Text('₹${((row['amount'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
+                          )),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
 }
 
 class SupplierLedgerScreen extends StatelessWidget {
   final bool hindi;
-  const SupplierLedgerScreen({super.key,required this.hindi});
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'सप्लायर लेजर':'Supplier Ledger')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getSuppliers(),BusinessDatabase.instance.getPurchases()]),builder:(context,s){if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError)return Center(child:Text('Error: ${s.error}'));final suppliers=s.data![0] as List<Map<String,Object?>>;final purchases=s.data![1] as List<Map<String,Object?>>;if(suppliers.isEmpty)return Center(child:Text(hindi?'अभी कोई सप्लायर नहीं है।':'No suppliers yet.'));return ListView.builder(padding:const EdgeInsets.all(12),itemCount:suppliers.length,itemBuilder:(context,i){final c=suppliers[i];final name=(c['name']??'').toString();final rows=purchases.where((x)=>(x['supplier']??'').toString()==name).toList();final total=rows.fold<double>(0,(a,x)=>a+((x['amount'] as num?)?.toDouble()??0));return Card(child:ExpansionTile(title:Text(name,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${hindi?'खरीद रिकॉर्ड':'Purchase records'}: ${rows.length}  •  ${hindi?'कुल खरीद':'Purchases'}: ₹${total.toStringAsFixed(2)}'),children:[Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${hindi?'कुल दर्ज खरीद':'Total recorded purchases'}: ₹${total.toStringAsFixed(2)}',style:const TextStyle(fontWeight:FontWeight.bold)),const Divider(),...rows.map((x)=>ListTile(dense:true,title:Text((x['title']??'').toString()),subtitle:Text('${x['created_at']} • Qty: ${x['quantity']}'),trailing:Text('₹${((x['amount'] as num?)?.toDouble()??0).toStringAsFixed(2)}')))]))]));});});
+  const SupplierLedgerScreen({super.key, required this.hindi});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(hindi ? 'सप्लायर लेजर' : 'Supplier Ledger')),
+      body: FutureBuilder<List<dynamic>>(
+        future: Future.wait([
+          BusinessDatabase.instance.getSuppliers(),
+          BusinessDatabase.instance.getPurchases(),
+        ]),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) return Center(child: Text('Error: ${snapshot.error}'));
+          final suppliers = snapshot.data![0] as List<Map<String, Object?>>;
+          final purchases = snapshot.data![1] as List<Map<String, Object?>>;
+          if (suppliers.isEmpty) {
+            return Center(child: Text(hindi ? 'अभी कोई सप्लायर नहीं है।' : 'No suppliers yet.'));
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: suppliers.length,
+            itemBuilder: (context, index) {
+              final supplier = suppliers[index];
+              final name = (supplier['name'] ?? '').toString();
+              final rows = purchases.where((row) => (row['supplier'] ?? '').toString() == name).toList();
+              final total = rows.fold<double>(0, (sum, row) => sum + ((row['amount'] as num?)?.toDouble() ?? 0));
+              return Card(
+                child: ExpansionTile(
+                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${hindi ? 'खरीद रिकॉर्ड' : 'Purchase records'}: ${rows.length} • ${hindi ? 'कुल खरीद' : 'Purchases'}: ₹${total.toStringAsFixed(2)}'),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${hindi ? 'कुल दर्ज खरीद' : 'Total recorded purchases'}: ₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          const Divider(),
+                          ...rows.map((row) => ListTile(
+                            dense: true,
+                            title: Text((row['title'] ?? '').toString()),
+                            subtitle: Text('${row['created_at']} • Qty: ${row['quantity']}'),
+                            trailing: Text('₹${((row['amount'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
+                          )),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
 }
 
 class BharatBusinessSaathiApp extends StatefulWidget {
