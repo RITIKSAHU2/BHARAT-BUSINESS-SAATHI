@@ -21,7 +21,7 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -33,6 +33,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE employees (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, role TEXT, phone TEXT, monthly_salary REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE salary_records (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL)');
+        await db.execute('CREATE TABLE business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -48,6 +49,7 @@ class BusinessDatabase {
           await db.execute('CREATE TABLE IF NOT EXISTS salary_records (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, paid_at TEXT NOT NULL)');
           await db.execute('CREATE TABLE IF NOT EXISTS attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL)');
         }
+        if (oldVersion < 5) await db.execute('CREATE TABLE IF NOT EXISTS business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
       },
     );
   }
@@ -102,6 +104,13 @@ class BusinessDatabase {
   Future<List<Map<String, Object?>>> getExpenses() => _database!.query('expenses', orderBy: 'created_at DESC');
   Future<int> addExpense(String title, String category, double amount) => _database!.insert('expenses', {'title': title.trim(), 'category': category.trim(), 'amount': amount, 'created_at': DateTime.now().toIso8601String()});
 
+  Future<Map<String, Object?>?> getBusinessProfile() async {
+    final rows = await _database!.query('business_profile', where: 'id = 1', limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+  Future<void> saveBusinessProfile({required String name, required String type, required String phone, required String email, required String address, required String gstin}) async {
+    await _database!.insert('business_profile', {'id': 1, 'name': name.trim(), 'type': type.trim(), 'phone': phone.trim(), 'email': email.trim(), 'address': address.trim(), 'gstin': gstin.trim()}, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
   Future<List<Map<String, Object?>>> getEmployees() => _database!.query('employees', orderBy: 'name COLLATE NOCASE ASC');
   Future<int> addEmployee(String name, String role, String phone, double salary) => _database!.insert('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary, 'created_at': DateTime.now().toIso8601String()});
   Future<int> recordSalary(int id, String name, double amount, String month) => _database!.insert('salary_records', {'employee_id': id, 'employee_name': name, 'amount': amount, 'month': month, 'paid_at': DateTime.now().toIso8601String()});
@@ -740,6 +749,60 @@ class _LedgerScreenState extends State<LedgerScreen> {
 }
 
 
+
+class BusinessProfileScreen extends StatefulWidget {
+  final bool hindi;
+  const BusinessProfileScreen({super.key, required this.hindi});
+  @override
+  State<BusinessProfileScreen> createState() => _BusinessProfileScreenState();
+}
+class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
+  final name = TextEditingController(), type = TextEditingController(), phone = TextEditingController(), email = TextEditingController(), address = TextEditingController(), gstin = TextEditingController();
+  bool loading = true, saving = false;
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final row = await BusinessDatabase.instance.getBusinessProfile();
+    if (row != null) {
+      name.text = row['name'] as String? ?? ''; type.text = row['type'] as String? ?? '';
+      phone.text = row['phone'] as String? ?? ''; email.text = row['email'] as String? ?? '';
+      address.text = row['address'] as String? ?? ''; gstin.text = row['gstin'] as String? ?? '';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+  @override
+  void dispose() { name.dispose(); type.dispose(); phone.dispose(); email.dispose(); address.dispose(); gstin.dispose(); super.dispose(); }
+  Future<void> _save() async {
+    if (name.text.trim().isEmpty) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.hindi ? 'बिजनेस का नाम लिखें।' : 'Enter your business name.'))); return; }
+    setState(() => saving = true);
+    await BusinessDatabase.instance.saveBusinessProfile(name: name.text, type: type.text, phone: phone.text, email: email.text, address: address.text, gstin: gstin.text);
+    if (!mounted) return;
+    setState(() => saving = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.hindi ? 'बिजनेस प्रोफाइल सेव हो गई।' : 'Business profile saved.')));
+  }
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(appBar: AppBar(title: Text(hi ? 'बिजनेस प्रोफाइल' : 'Business Profile')),
+      body: loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(18), children: [
+        Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: const Color(0xFF1769C2).withOpacity(.08), borderRadius: BorderRadius.circular(20)), child: Column(children: [
+          const Icon(Icons.storefront_rounded, size: 42, color: Color(0xFF1769C2)), const SizedBox(height: 8),
+          Text(hi ? 'अपने कारोबार की जानकारी भरें' : 'Add your business details', style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text(hi ? 'यह जानकारी आपके बिजनेस रिकॉर्ड के लिए सेव होगी।' : 'These details are saved locally for your business records.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xFF718096))),
+        ])),
+        const SizedBox(height: 16),
+        TextField(controller: name, decoration: InputDecoration(labelText: hi ? 'बिजनेस का नाम *' : 'Business name *', prefixIcon: const Icon(Icons.store))),
+        const SizedBox(height: 10), TextField(controller: type, decoration: InputDecoration(labelText: hi ? 'बिजनेस का प्रकार' : 'Business type', prefixIcon: const Icon(Icons.category_outlined))),
+        const SizedBox(height: 10), TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: hi ? 'बिजनेस मोबाइल' : 'Business phone', prefixIcon: const Icon(Icons.phone_outlined))),
+        const SizedBox(height: 10), TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email_outlined))),
+        const SizedBox(height: 10), TextField(controller: address, maxLines: 2, decoration: InputDecoration(labelText: hi ? 'पता' : 'Address', prefixIcon: const Icon(Icons.location_on_outlined))),
+        const SizedBox(height: 10), TextField(controller: gstin, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'GSTIN (optional)', prefixIcon: Icon(Icons.receipt_long_outlined))),
+        const SizedBox(height: 18),
+        FilledButton.icon(onPressed: saving ? null : _save, icon: saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save_outlined), label: Text(hi ? 'प्रोफाइल सेव करें' : 'Save profile')),
+      ]));
+  }
+}
+
 class EmployeeManagementScreen extends StatefulWidget {
   final bool hindi;
   const EmployeeManagementScreen({super.key, required this.hindi});
@@ -1050,6 +1113,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'GST और टैक्स' : 'GST & Tax', hi ? 'टैक्स से जुड़ी जानकारी' : 'Tax-related information', Icons.account_balance_outlined, const Color(0xFF475569)),
       (hi ? 'AI Assistant' : 'AI Assistant', hi ? 'बिजनेस के लिए स्मार्ट मदद' : 'Smart help for your business', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'खर्च' : 'Expenses', hi ? 'खर्च और कैटेगरी रिकॉर्ड' : 'Track expenses by category', Icons.money_off_csred_outlined, const Color(0xFFB45309)),
+      (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile', hi ? 'नाम, पता, मोबाइल और GSTIN' : 'Name, address, phone and GSTIN', Icons.storefront_outlined, const Color(0xFF2563A6)),
       (hi ? 'सेटिंग्स' : 'Settings', hi ? 'ऐप और बिजनेस सेटिंग्स' : 'App and business settings', Icons.settings_outlined, const Color(0xFF2563A6)),
     ];
     showModalBottomSheet<void>(
@@ -1092,6 +1156,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(hindi: hi, mode: 'expense')));
                           } else if (name == (hi ? 'कर्मचारी' : 'Employees') || name == (hi ? 'सैलरी' : 'Salary')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeManagementScreen(hindi: hi)));
+                          } else if (name == (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessProfileScreen(hindi: hi)));
                           } else {
                             _notice('${item.$1} — ' + (hi ? 'यह सेक्शन अगले अपडेट में काम करेगा।' : 'This section will be enabled in a future update.'));
                           }
