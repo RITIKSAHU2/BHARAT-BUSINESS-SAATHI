@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/pdf.dart' show PdfPageFormat, PdfColor;
 import 'package:printing/printing.dart';
 
 void main() {
@@ -1534,7 +1535,7 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
     final pdf = pw.Document();
     final businessName = (profile?['name'] as String?)?.trim();
     pdf.addPage(pw.Page(
-      pageFormat: pw.PdfPageFormat.a4,
+      pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(36),
       build: (context) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -1561,7 +1562,7 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
             columnWidths: {0: const pw.FlexColumnWidth(4), 1: const pw.FlexColumnWidth(1.5)},
             children: [
               pw.TableRow(
-                decoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFEAF2FA)),
+                decoration: pw.BoxDecoration(color: PdfColor.fromInt(0xFFEAF2FA)),
                 children: [
                   pw.Padding(padding: const pw.EdgeInsets.all(9), child: pw.Text('Description', style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
                   pw.Padding(padding: const pw.EdgeInsets.all(9), child: pw.Text('Amount', style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
@@ -1586,7 +1587,7 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
           )),
           pw.Spacer(),
           pw.Divider(),
-          pw.Text('Generated using Bharat Business Saathi', style: const pw.TextStyle(fontSize: 9, color: PdfColor.grey)),
+          pw.Text('Generated using Bharat Business Saathi', style: pw.TextStyle(fontSize: 9, color: PdfColor.grey)),
         ],
       ),
     ));
