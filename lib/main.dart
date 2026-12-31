@@ -563,6 +563,62 @@ class SupplierLedgerScreen extends StatelessWidget {
   }
 }
 
+class BusinessManagerScreen extends StatefulWidget {
+  final bool hindi;
+  const BusinessManagerScreen({super.key, required this.hindi});
+  @override State<BusinessManagerScreen> createState() => _BusinessManagerScreenState();
+}
+
+class _BusinessManagerScreenState extends State<BusinessManagerScreen> {
+  bool busy = false;
+  List<Map<String,Object?>> businesses = [];
+  @override void initState(){super.initState();_load();}
+  Future<void> _load() async {
+    try { final rows=await BusinessDatabase.instance.getManagedBusinesses(); if(mounted)setState(()=>businesses=rows); }
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Load failed: $e')));}
+  }
+  Future<void> _add() async {
+    final name=TextEditingController(); final type=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+      title:Text(widget.hindi?'नया बिजनेस जोड़ें':'Add a business'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:name,decoration:InputDecoration(labelText:widget.hindi?'बिजनेस का नाम':'Business name')),
+        const SizedBox(height:10),
+        TextField(controller:type,decoration:InputDecoration(labelText:widget.hindi?'बिजनेस का प्रकार':'Business type')),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(widget.hindi?'रद्द करें':'Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(widget.hindi?'जोड़ें':'Add'))],
+    ));
+    if(ok!=true)return;
+    setState(()=>busy=true);
+    try { await BusinessDatabase.instance.createManagedBusiness(name.text,type.text); await _load(); if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'अलग डेटा वाला नया बिजनेस बन गया।':'New business created with separate data.'))); }
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Create failed: $e')));}
+    finally{name.dispose();type.dispose();if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> _switch(String id) async {
+    if(id==BusinessDatabase.instance.activeBusinessId){Navigator.pop(context,false);return;}
+    setState(()=>busy=true);
+    try { await BusinessDatabase.instance.switchManagedBusiness(id); if(mounted)Navigator.pop(context,true); }
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Switch failed: $e')));}
+    finally{if(mounted&&Navigator.canPop(context))setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.hindi?'मेरे बिजनेस':'My Businesses'),actions:[IconButton(onPressed:busy?null:_add,icon:const Icon(Icons.add_business))]),
+    body:busy?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+      Card(child:Padding(padding:const EdgeInsets.all(14),child:Text(widget.hindi?'हर बिजनेस का ग्राहक, बिल, पेमेंट, स्टॉक और रिपोर्ट डेटा अलग रहेगा।':'Each business keeps separate customers, invoices, payments, stock and reports.',style:const TextStyle(fontSize:13)))),
+      const SizedBox(height:10),
+      ...businesses.map((b){final id=b['id'].toString();final active=id==BusinessDatabase.instance.activeBusinessId;return Card(child:ListTile(
+        leading:CircleAvatar(child:Icon(active?Icons.store:Icons.storefront_outlined)),
+        title:Text(b['name']?.toString()??'',style:const TextStyle(fontWeight:FontWeight.bold)),
+        subtitle:Text((b['business_type']?.toString().isNotEmpty??false)?b['business_type'].toString():(widget.hindi?'बिजनेस':'Business')),
+        trailing:active?Chip(label:Text(widget.hindi?'चालू':'Active')):TextButton(onPressed:busy?null:()=>_switch(id),child:Text(widget.hindi?'चुनें':'Switch')),
+        onTap:active?null:()=>_switch(id),
+      ));}),
+      const SizedBox(height:8),
+      FilledButton.icon(onPressed:busy?null:_add,icon:const Icon(Icons.add),label:Text(widget.hindi?'नया बिजनेस जोड़ें':'Add New Business')),
+    ]),
+  );
+}
+
 class BharatBusinessSaathiApp extends StatefulWidget {
   const BharatBusinessSaathiApp({super.key});
   @override
@@ -3232,6 +3288,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         actions: [
           IconButton(tooltip: hi ? 'खोजें' : 'Search', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartBusinessSearchScreen(hindi: hi))), icon: const Icon(Icons.search)),
           IconButton(tooltip: hi ? 'सूचनाएँ' : 'Notifications', onPressed: () => _notice(hi ? 'अभी कोई नई सूचना नहीं है।' : 'No new notifications.'), icon: const Icon(Icons.notifications_none)),
+          IconButton(tooltip: hi ? 'मेरे बिजनेस' : 'My Businesses', onPressed: () async { final changed=await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => BusinessManagerScreen(hindi: hi))); if(changed==true&&mounted)setState((){}); }, icon: const Icon(Icons.store_mall_directory_outlined)),
         ],
       ),
       body: IndexedStack(index: tab, children: pages),
@@ -3487,6 +3544,7 @@ void _showMore(bool hi) {
       (hi ? 'ग्राहक बकाया इनसाइट्स' : 'Customer Balance Insights', hi ? 'ग्राहक के अनुसार कुल बकाया' : 'Outstanding balance by customer', Icons.account_balance_wallet_outlined, const Color(0xFFD18A18)),
       (hi ? 'स्मार्ट एरर डिटेक्शन' : 'Smart Fraud & Error Detection', hi ? 'रिकॉर्ड की संभावित गड़बड़ियां' : 'Flag suspicious data inconsistencies', Icons.security_outlined, const Color(0xFFD97706)),
       (hi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights', hi ? 'मार्केट कीमतें दर्ज करें और तुलना करें' : 'Record market prices and compare with your products', Icons.store_mall_directory_outlined, const Color(0xFF0F8294)),
+      (hi ? 'मेरे बिजनेस' : 'My Businesses', hi ? 'अलग-अलग कारोबार मैनेज करें' : 'Manage separate businesses', Icons.store_mall_directory_outlined, const Color(0xFF1769C2)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -3598,6 +3656,9 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartFraudErrorDetectionScreen(hindi: hi)));
                           } else if (name == (hi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompetitorMarketInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
+                            final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => BusinessManagerScreen(hindi: hi)));
+                            if (changed == true && mounted) setState(() {});
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
                           } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
