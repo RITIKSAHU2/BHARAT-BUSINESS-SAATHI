@@ -2828,6 +2828,66 @@ class _QuotationMakerScreenState extends State<QuotationMakerScreen>{
   }
 }
 
+
+class TopCustomerInsightsScreen extends StatelessWidget {
+  final bool hindi;
+  const TopCustomerInsightsScreen({super.key,required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'टॉप ग्राहक इनसाइट्स':'Top Customer Insights')),
+    body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getInvoices(),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load customer data'));
+      final map=<String,Map<String,double>>{};
+      for(final r in snap.data!){final name=(r['customer']??'').toString().trim();if(name.isEmpty)continue;final v=map.putIfAbsent(name,()=>{'billed':0,'paid':0,'due':0,'count':0});final amount=(r['amount'] as num?)?.toDouble()??0;final paid=(r['paid'] as num?)?.toDouble()??0;v['billed']=(v['billed']??0)+amount;v['paid']=(v['paid']??0)+paid;v['due']=(v['due']??0)+(amount-paid).clamp(0,double.infinity);v['count']=(v['count']??0)+1;}
+      final entries=map.entries.toList()..sort((a,b)=>(b.value['billed']??0).compareTo(a.value['billed']??0));
+      if(entries.isEmpty)return Center(child:Text(hindi?'अभी ग्राहक इनवॉइस रिकॉर्ड नहीं हैं।':'No customer invoice records yet.'));
+      return ListView(padding:const EdgeInsets.all(14),children:[Text(hindi?'कुल बिलिंग के आधार पर ग्राहक क्रम':'Customers ranked by total invoiced amount',style:const TextStyle(color:Color(0xFF718096))),const SizedBox(height:8),...entries.asMap().entries.map((e){final v=e.value.value;return Card(child:ListTile(leading:CircleAvatar(child:Text((e.key+1).toString())),title:Text(e.value.key,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text((hindi?'इनवॉइस: ':'Invoices: ')+(v['count']??0).toStringAsFixed(0)+' • '+(hindi?'प्राप्त: ₹':'Paid: ₹')+(v['paid']??0).toStringAsFixed(0)+' • '+(hindi?'बाकी: ₹':'Due: ₹')+(v['due']??0).toStringAsFixed(0)),trailing:Text('₹'+(v['billed']??0).toStringAsFixed(0),style:const TextStyle(fontWeight:FontWeight.w900))));})]);
+    }));
+}
+
+class RepeatCustomerInsightsScreen extends StatelessWidget {
+  final bool hindi;
+  const RepeatCustomerInsightsScreen({super.key,required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'दोबारा आने वाले ग्राहक':'Repeat Customer Insights')),
+    body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getInvoices(),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load customer data'));
+      final counts=<String,int>{};final totals=<String,double>{};
+      for(final r in snap.data!){final n=(r['customer']??'').toString().trim();if(n.isEmpty)continue;counts[n]=(counts[n]??0)+1;totals[n]=(totals[n]??0)+((r['amount'] as num?)?.toDouble()??0);}
+      final repeated=counts.entries.where((e)=>e.value>1).toList()..sort((a,b)=>b.value.compareTo(a.value));
+      final repeatInvoices=repeated.fold<int>(0,(sum,e)=>sum+e.value);
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        Card(child:ListTile(title:Text(hindi?'कुल ग्राहक':'Customers with invoices'),trailing:Text(counts.length.toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:18)))),
+        Card(child:ListTile(title:Text(hindi?'दो या अधिक इनवॉइस वाले ग्राहक':'Customers with 2+ invoices'),trailing:Text(repeated.length.toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:18)))),
+        Card(child:ListTile(title:Text(hindi?'इन ग्राहकों के कुल इनवॉइस':'Invoices from repeat customers'),trailing:Text(repeatInvoices.toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:18)))),
+        const SizedBox(height:8),if(repeated.isEmpty)Text(hindi?'अभी दोबारा खरीद/बिलिंग का रिकॉर्ड नहीं है।':'No repeat invoice records yet.'),
+        ...repeated.map((e)=>Card(child:ListTile(leading:const Icon(Icons.people_alt_outlined),title:Text(e.key),subtitle:Text((hindi?'इनवॉइस: ':'Invoices: ')+e.value.toString()),trailing:Text('₹'+(totals[e.key]??0).toStringAsFixed(0),style:const TextStyle(fontWeight:FontWeight.w800)))))
+      ]);
+    }));
+}
+
+class MonthlyComparisonScreen extends StatelessWidget {
+  final bool hindi;
+  const MonthlyComparisonScreen({super.key,required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'मासिक तुलना':'Monthly Comparison')),
+    body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getInvoices(),BusinessDatabase.instance.getTransactions(),BusinessDatabase.instance.getExpenses()]),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load comparison'));
+      final invoices=snap.data![0] as List<Map<String,Object?>>;final tx=snap.data![1] as List<Map<String,Object?>>;final expenses=snap.data![2] as List<Map<String,Object?>>;
+      final now=DateTime.now();final current=DateTime(now.year,now.month);final previous=DateTime(now.year,now.month-1);
+      bool isMonth(Object? value,DateTime m){final d=DateTime.tryParse(value?.toString()??'');return d!=null&&d.year==m.year&&d.month==m.month;}
+      double total(List<Map<String,Object?>> rows,String date,String field,DateTime m)=>rows.where((r)=>isMonth(r[date],m)).fold<double>(0,(a,r)=>a+((r[field] as num?)?.toDouble()??0));
+      final curBill=total(invoices,'created_at','amount',current);final prevBill=total(invoices,'created_at','amount',previous);
+      final curPaid=total(tx,'created_at','amount',current);final prevPaid=total(tx,'created_at','amount',previous);
+      final curExp=total(expenses,'created_at','amount',current);final prevExp=total(expenses,'created_at','amount',previous);
+      String delta(double a,double b){if(b==0)return a==0?'0%':(hindi?'पिछले महीने डेटा नहीं':'No previous month data');final p=(a-b).abs()/b*100;return (a>=b?'↑ ':'↓ ')+p.toStringAsFixed(1)+'%';}
+      Widget pair(String label,double a,double b)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label,style:const TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),Row(children:[Expanded(child:Text((hindi?'पिछला: ₹':'Previous: ₹')+b.toStringAsFixed(0))),Expanded(child:Text((hindi?'वर्तमान: ₹':'Current: ₹')+a.toStringAsFixed(0),style:const TextStyle(fontWeight:FontWeight.w800))),Text(delta(a,b),style:const TextStyle(fontWeight:FontWeight.w800))]) ])));
+      return ListView(padding:const EdgeInsets.all(14),children:[Text(hindi?'वर्तमान महीना बनाम पिछला महीना':'Current month compared with previous month',style:const TextStyle(color:Color(0xFF718096))),pair(hindi?'इनवॉइस बिलिंग':'Invoice billing',curBill,prevBill),pair(hindi?'दर्ज लेन-देन राशि':'Recorded transactions',curPaid,prevPaid),pair(hindi?'दर्ज खर्च':'Recorded expenses',curExp,prevExp),Text(hindi?'नोट: लेन-देन में सभी प्रकार शामिल हैं; यह केवल तुलना है, लाभ का प्रमाण नहीं।':'Note: transactions include all transaction types; this is a comparison, not proof of profit.',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))]);
+    }));
+}
+
 class DashboardScreen extends StatefulWidget {
   final bool hindi;
   const DashboardScreen({super.key, required this.hindi});
@@ -3097,6 +3157,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'स्मार्ट रिमाइंडर सेंटर' : 'Smart Reminder Center', hi ? 'बकाया पेमेंट और कम स्टॉक' : 'Payment follow-ups and low stock', Icons.notifications_active_outlined, const Color(0xFFD97706)),
       (hi ? 'कैश फ्लो विश्लेषण' : 'Cash Flow Analysis', hi ? 'इस महीने का आवक-जावक हिसाब' : 'Monthly incoming and outgoing summary', Icons.account_balance_wallet_outlined, const Color(0xFF16865A)),
       (hi ? 'कोटेशन मेकर' : 'Quotation Maker', hi ? 'ग्राहक के लिए PDF कोटेशन' : 'Create and share price quotations', Icons.request_quote_outlined, const Color(0xFF2563A6)),
+      (hi ? 'टॉप ग्राहक इनसाइट्स' : 'Top Customer Insights', hi ? 'सबसे अधिक बिलिंग वाले ग्राहक' : 'Rank customers by invoiced value', Icons.leaderboard_outlined, const Color(0xFF16865A)),
+      (hi ? 'दोबारा आने वाले ग्राहक' : 'Repeat Customer Insights', hi ? 'बार-बार बिलिंग वाले ग्राहक' : 'See customers with repeat invoices', Icons.people_alt_outlined, const Color(0xFF2563A6)),
+      (hi ? 'मासिक तुलना' : 'Monthly Comparison', hi ? 'इस और पिछले महीने का डेटा' : 'Compare this month with last month', Icons.compare_arrows_rounded, const Color(0xFFD18A18)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -3182,6 +3245,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CashFlowAnalysisScreen(hindi: hi)));
                           } else if (name == (hi ? 'कोटेशन मेकर' : 'Quotation Maker')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => QuotationMakerScreen(hindi: hi)));
+                          } else if (name == (hi ? 'टॉप ग्राहक इनसाइट्स' : 'Top Customer Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => TopCustomerInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'दोबारा आने वाले ग्राहक' : 'Repeat Customer Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => RepeatCustomerInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'मासिक तुलना' : 'Monthly Comparison')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => MonthlyComparisonScreen(hindi: hi)));
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
                           } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
