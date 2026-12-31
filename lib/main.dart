@@ -22,7 +22,7 @@ class BusinessDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'bharat_business_saathi.db'),
-      version: 8,
+      version: 10,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -38,6 +38,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, discount REAL NOT NULL DEFAULT 0, tax_rate REAL NOT NULL DEFAULT 0, tax_amount REAL NOT NULL DEFAULT 0)');
         await db.execute('CREATE TABLE supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -62,6 +63,7 @@ class BusinessDatabase {
         }
         if (oldVersion < 8) await db.execute('CREATE TABLE IF NOT EXISTS supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
         if (oldVersion < 9) await db.execute('CREATE TABLE IF NOT EXISTS stock_movements (id INTEGER PRIMARY KEY AUTOINCREMENT, product_name TEXT NOT NULL, change_qty INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL)');
+        if (oldVersion < 10) await db.execute('CREATE TABLE IF NOT EXISTS purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
       },
     );
   }
@@ -127,6 +129,36 @@ class BusinessDatabase {
         }
       }
       return id;
+    });
+  }
+
+  Future<List<Map<String, Object?>>> getPurchaseOrders() => _database!.query('purchase_orders', orderBy: 'created_at DESC');
+  Future<int> addPurchaseOrder(String orderNo, String supplier, String itemName, int quantity, double rate, String notes) async {
+    final now = DateTime.now().toIso8601String();
+    return _database!.insert('purchase_orders', {'order_no': orderNo.trim(), 'supplier': supplier.trim(), 'item_name': itemName.trim(), 'quantity': quantity, 'received_qty': 0, 'rate': rate, 'status': 'Pending', 'notes': notes.trim(), 'created_at': now, 'updated_at': now});
+  }
+  Future<void> updatePurchaseOrderProgress(int id, String status, int receivedQty) async {
+    await _database!.transaction((txn) async {
+      final rows = await txn.query('purchase_orders', where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return;
+      final order = rows.first;
+      final totalQty = (order['quantity'] as num).toInt();
+      final oldReceived = (order['received_qty'] as num).toInt();
+      if (receivedQty < 0 || receivedQty > totalQty) throw ArgumentError('Received quantity must be between 0 and ordered quantity.');
+      if (status == 'Received' && receivedQty != totalQty) throw ArgumentError('Received status requires the full quantity.');
+      if (status == 'Partially Received' && (receivedQty <= 0 || receivedQty >= totalQty)) throw ArgumentError('Partial receipt must be between zero and full quantity.');
+      if ((status == 'Pending' || status == 'Ordered') && receivedQty != oldReceived) throw ArgumentError('Keep received quantity unchanged for this status.');
+      final delta = receivedQty - oldReceived;
+      final item = (order['item_name'] as String).trim();
+      if (delta != 0 && item.isNotEmpty) {
+        final found = await txn.query('products', where: 'name = ?', whereArgs: [item], limit: 1);
+        if (found.isNotEmpty) {
+          final current = (found.first['quantity'] as num).toInt();
+          await txn.update('products', {'quantity': current + delta}, where: 'id = ?', whereArgs: [found.first['id']]);
+          await txn.insert('stock_movements', {'product_name': item, 'change_qty': delta, 'reason': 'Purchase order ${order['order_no']} receipt update', 'created_at': DateTime.now().toIso8601String()});
+        }
+      }
+      await txn.update('purchase_orders', {'status': status, 'received_qty': receivedQty, 'updated_at': DateTime.now().toIso8601String()}, where: 'id = ?', whereArgs: [id]);
     });
   }
 
@@ -666,6 +698,147 @@ class _ProductsScreenState extends State<ProductsScreen> {
       Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
     ])),
   );
+}
+
+class PurchaseOrdersScreen extends StatefulWidget {
+  final bool hindi;
+  const PurchaseOrdersScreen({super.key, required this.hindi});
+  @override
+  State<PurchaseOrdersScreen> createState() => _PurchaseOrdersScreenState();
+}
+class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
+  late Future<List<Map<String, Object?>>> orders;
+  @override
+  void initState() { super.initState(); reload(); }
+  void reload() => orders = BusinessDatabase.instance.getPurchaseOrders();
+
+  Future<void> addOrder() async {
+    final supplier = TextEditingController();
+    final item = TextEditingController();
+    final quantity = TextEditingController();
+    final rate = TextEditingController();
+    final notes = TextEditingController();
+    final hi = widget.hindi;
+    final orderNo = 'PO-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
+    final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+      title: Text(hi ? 'नया खरीद ऑर्डर' : 'New purchase order'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(orderNo, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1769C2))),
+        TextField(controller: supplier, decoration: InputDecoration(labelText: hi ? 'सप्लायर का नाम' : 'Supplier name')),
+        TextField(controller: item, decoration: InputDecoration(labelText: hi ? 'प्रोडक्ट का नाम' : 'Product name')),
+        TextField(controller: quantity, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'ऑर्डर मात्रा' : 'Order quantity')),
+        TextField(controller: rate, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: hi ? 'प्रति यूनिट रेट ₹' : 'Rate per unit ₹')),
+        TextField(controller: notes, decoration: InputDecoration(labelText: hi ? 'नोट (वैकल्पिक)' : 'Notes (optional)')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(hi ? 'रद्द करें' : 'Cancel')),
+        FilledButton(onPressed: () {
+          final q = int.tryParse(quantity.text) ?? 0, r = double.tryParse(rate.text) ?? -1;
+          if (supplier.text.trim().isNotEmpty && item.text.trim().isNotEmpty && q > 0 && r >= 0) Navigator.pop(d, true);
+        }, child: Text(hi ? 'ऑर्डर सेव करें' : 'Save order')),
+      ],
+    ));
+    if (ok == true) {
+      await BusinessDatabase.instance.addPurchaseOrder(orderNo, supplier.text, item.text, int.parse(quantity.text), double.parse(rate.text), notes.text);
+    }
+    supplier.dispose(); item.dispose(); quantity.dispose(); rate.dispose(); notes.dispose();
+    if (mounted) setState(reload);
+  }
+
+  Future<void> updateOrder(Map<String, Object?> row) async {
+    final total = (row['quantity'] as num).toInt();
+    final oldReceived = (row['received_qty'] as num).toInt();
+    String status = row['status'] as String;
+    final received = TextEditingController(text: oldReceived.toString());
+    final hi = widget.hindi;
+    final ok = await showDialog<bool>(context: context, builder: (d) => StatefulBuilder(builder: (d, refresh) => AlertDialog(
+      title: Text(hi ? 'ऑर्डर स्टेटस अपडेट' : 'Update order status'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButtonFormField<String>(
+          value: status,
+          decoration: InputDecoration(labelText: hi ? 'स्टेटस' : 'Status'),
+          items: [
+            DropdownMenuItem(value: 'Pending', child: Text(hi ? 'पेंडिंग' : 'Pending')),
+            DropdownMenuItem(value: 'Ordered', child: Text(hi ? 'ऑर्डर किया' : 'Ordered')),
+            DropdownMenuItem(value: 'Partially Received', child: Text(hi ? 'कुछ सामान मिला' : 'Partially Received')),
+            DropdownMenuItem(value: 'Received', child: Text(hi ? 'पूरा सामान मिला' : 'Received')),
+          ],
+          onChanged: (v) { if (v != null) refresh(() { status = v; if (v == 'Received') received.text = total.toString(); if (v == 'Pending' || v == 'Ordered') received.text = oldReceived.toString(); }); },
+        ),
+        const SizedBox(height: 10),
+        TextField(controller: received, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: hi ? 'अब तक प्राप्त मात्रा (कुल $total में से)' : 'Total received quantity (of $total)')),
+        const SizedBox(height: 6),
+        Text(hi ? 'स्टॉक में केवल नई प्राप्त मात्रा का अंतर जोड़ा जाएगा।' : 'Only the newly received quantity difference will be added to stock.', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(hi ? 'रद्द' : 'Cancel')),
+        FilledButton(onPressed: () {
+          final q = int.tryParse(received.text) ?? -1;
+          final valid = q >= 0 && q <= total && (status != 'Received' || q == total) && (status != 'Partially Received' || (q > 0 && q < total)) && ((status != 'Pending' && status != 'Ordered') || q == oldReceived);
+          if (valid) Navigator.pop(d, true);
+        }, child: Text(hi ? 'अपडेट करें' : 'Update')),
+      ],
+    )));
+    if (ok == true) {
+      try {
+        await BusinessDatabase.instance.updatePurchaseOrderProgress(row['id'] as int, status, int.parse(received.text));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+    received.dispose();
+    if (mounted) setState(reload);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = widget.hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'खरीद ऑर्डर' : 'Purchase Orders')),
+      floatingActionButton: FloatingActionButton.extended(onPressed: addOrder, icon: const Icon(Icons.add), label: Text(hi ? 'नया ऑर्डर' : 'New order')),
+      body: FutureBuilder<List<Map<String, Object?>>>(future: orders, builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError) return Center(child: Text('${snap.error}'));
+        final rows = snap.data ?? [];
+        if (rows.isEmpty) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(hi ? 'अभी कोई खरीद ऑर्डर नहीं है। नया ऑर्डर बनाने के लिए + दबाएँ।' : 'No purchase orders yet. Tap + to create one.')));
+        final pending = rows.where((r) => r['status'] != 'Received').length;
+        final received = rows.where((r) => r['status'] == 'Received').length;
+        return ListView(padding: const EdgeInsets.all(12), children: [
+          Row(children: [
+            Expanded(child: _orderMetric(hi ? 'कुल ऑर्डर' : 'Orders', rows.length.toString(), Icons.assignment_outlined)),
+            const SizedBox(width: 8),
+            Expanded(child: _orderMetric(hi ? 'बाकी' : 'Open', pending.toString(), Icons.pending_actions_outlined)),
+            const SizedBox(width: 8),
+            Expanded(child: _orderMetric(hi ? 'पूरे मिले' : 'Received', received.toString(), Icons.task_alt)),
+          ]),
+          const SizedBox(height: 10),
+          ...rows.map((r) {
+            final qty = (r['quantity'] as num).toInt(), got = (r['received_qty'] as num).toInt();
+            final status = r['status'] as String;
+            final color = status == 'Received' ? Colors.green : status == 'Partially Received' ? Colors.orange : const Color(0xFF1769C2);
+            return Card(child: ListTile(
+              isThreeLine: true,
+              leading: CircleAvatar(backgroundColor: color.withOpacity(.10), child: Icon(Icons.inventory_2_outlined, color: color)),
+              title: Text('${r['order_no']} • ${r['item_name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('${r['supplier']}\n${hi ? 'प्राप्त' : 'Received'}: $got/$qty • ${status == 'Pending' ? (hi ? 'पेंडिंग' : 'Pending') : status == 'Ordered' ? (hi ? 'ऑर्डर किया' : 'Ordered') : status == 'Partially Received' ? (hi ? 'कुछ सामान मिला' : 'Partially Received') : (hi ? 'पूरा मिला' : 'Received')}'),
+              isThreeLine: true,
+              trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text('₹${((r['rate'] as num).toDouble() * qty).toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                Icon(Icons.edit_outlined, size: 18, color: color),
+              ]),
+              onTap: () => updateOrder(r),
+            ));
+          }),
+        ]);
+      }),
+    );
+  }
+
+  Widget _orderMetric(String label, String value, IconData icon) => Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(children: [
+    Icon(icon, color: const Color(0xFF1769C2)), const SizedBox(height: 5),
+    Text(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 19)),
+    Text(label, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+  ])));
 }
 
 class StockMovementScreen extends StatefulWidget {
@@ -1508,6 +1681,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
+      (hi ? 'खरीद ऑर्डर' : 'Purchase Orders', hi ? 'सप्लायर को ऑर्डर और प्राप्ति ट्रैक करें' : 'Create supplier orders and track receipts', Icons.assignment_outlined, const Color(0xFF2563A6)),
       (hi ? 'स्टॉक हिस्ट्री' : 'Stock History', hi ? 'स्टॉक में हर बदलाव का रिकॉर्ड' : 'Track every stock change', Icons.swap_vert_circle_outlined, const Color(0xFF0F8294)),
       (hi ? 'सप्लायर' : 'Suppliers', hi ? 'सप्लायर और पेमेंट' : 'Suppliers and payments', Icons.local_shipping_outlined, const Color(0xFF16865A)),
       (hi ? 'बिलिंग' : 'Billing', hi ? 'बिल और इनवॉइस' : 'Bills and invoices', Icons.receipt_long_outlined, const Color(0xFFC66A16)),
@@ -1562,6 +1736,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi)));
                           } else if (name == (hi ? 'रिपोर्ट' : 'Reports')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessReportsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'खरीद ऑर्डर' : 'Purchase Orders')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => PurchaseOrdersScreen(hindi: hi)));
                           } else if (name == (hi ? 'स्टॉक हिस्ट्री' : 'Stock History')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => StockMovementScreen(hindi: hi)));
                           } else if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
