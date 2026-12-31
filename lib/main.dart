@@ -1729,7 +1729,7 @@ class _BusinessReportsScreenState extends State<BusinessReportsScreen> {
           (hi ? 'इनवॉइस बकाया' : 'Invoice due', totals['due']!),
         ].map((item) => pw.Container(
           padding: const pw.EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-          decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFE0E6ED)))),
+          decoration: pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFE0E6ED)))),
           child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
             pw.Text(item.$1), pw.Text('Rs. ${item.$2.toStringAsFixed(2)}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
           ]),
@@ -1765,7 +1765,7 @@ class _BusinessReportsScreenState extends State<BusinessReportsScreen> {
             'purchases': sum(purchases, 'amount'),
             'expenses': sum(expenses, 'amount'),
             'billed': sum(invoices, 'amount'),
-            'due': invoices.fold<double>(0, (v,r) => v + (((r['amount'] as num?)?.toDouble() ?? 0) - ((r['paid'] as num?)?.toDouble() ?? 0)).clamp(0, double.infinity)),
+            'due': invoices.fold<double>(0, (v,r) => v + (((r['amount'] as num?)?.toDouble() ?? 0) - ((r['paid'] as num?)?.toDouble() ?? 0)).clamp(0, double.infinity).toDouble()),
           };
           return RefreshIndicator(
             onRefresh: () async { setState(reload); await data; },
