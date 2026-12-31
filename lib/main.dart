@@ -3138,7 +3138,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
     ])),
   );
 
-  void _showMore(bool hi) {
+  
+class StockMovementInsightsScreen extends StatelessWidget {
+ final bool hindi; const StockMovementInsightsScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'स्टॉक मूवमेंट इनसाइट्स':'Stock Movement Insights')),body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getStockMovements(),builder:(context,snap){
+ if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+ if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load stock movements'));
+ final rows=snap.data!;final added=rows.where((r)=>((r['change_qty'] as num?)?.toInt()??0)>0).fold<int>(0,(v,r)=>v+((r['change_qty'] as num?)?.toInt()??0));final reduced=rows.where((r)=>((r['change_qty'] as num?)?.toInt()??0)<0).fold<int>(0,(v,r)=>v+((r['change_qty'] as num?)?.toInt().abs()??0));
+ return ListView(padding:const EdgeInsets.all(14),children:[Row(children:[Expanded(child:_InsightTile(label:hindi?'स्टॉक जोड़ा':'Units added',value:'$added',icon:Icons.add_box_outlined)),const SizedBox(width:8),Expanded(child:_InsightTile(label:hindi?'स्टॉक घटा':'Units reduced',value:'$reduced',icon:Icons.remove_circle_outline))]),const SizedBox(height:12),Text(hindi?'हाल के बदलाव':'Recent movements',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),if(rows.isEmpty)Padding(padding:const EdgeInsets.all(20),child:Text(hindi?'अभी कोई स्टॉक बदलाव दर्ज नहीं है।':'No stock movements recorded yet.')),...rows.map((r){final q=(r['change_qty'] as num?)?.toInt()??0;final d=DateTime.tryParse(r['created_at']?.toString()??'');final date=d==null?'':d.toLocal().toString().substring(0,16);return Card(child:ListTile(leading:Icon(q>=0?Icons.trending_up:Icons.trending_down,color:q>=0?Colors.green:Colors.red),title:Text((r['product_name']??'').toString()),subtitle:Text((r['reason']??'').toString()+' • '+date),trailing:Text((q>0?'+':'')+q.toString(),style:TextStyle(fontWeight:FontWeight.w800,color:q>=0?Colors.green:Colors.red))));})]);
+ }));
+}
+class PurchaseOrderInsightsScreen extends StatelessWidget {
+ final bool hindi; const PurchaseOrderInsightsScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'खरीद ऑर्डर इनसाइट्स':'Purchase Order Insights')),body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getPurchaseOrders(),builder:(context,snap){
+ if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load purchase orders'));
+ final rows=snap.data!;final pending=rows.where((r)=>r['status']=='Pending'||r['status']=='Ordered').length;final partial=rows.where((r)=>r['status']=='Partially Received').length;final received=rows.where((r)=>r['status']=='Received').length;final value=rows.fold<double>(0,(v,r)=>v+((r['quantity'] as num?)?.toDouble()??0)*((r['rate'] as num?)?.toDouble()??0));
+ return ListView(padding:const EdgeInsets.all(14),children:[Row(children:[Expanded(child:_InsightTile(label:hindi?'कुल ऑर्डर':'Total orders',value:rows.length.toString(),icon:Icons.assignment_outlined)),const SizedBox(width:8),Expanded(child:_InsightTile(label:hindi?'ऑर्डर वैल्यू':'Order value',value:'₹'+value.toStringAsFixed(0),icon:Icons.currency_rupee))]),_InsightTile(label:hindi?'पेंडिंग':'Pending',value:pending.toString(),icon:Icons.hourglass_empty),_InsightTile(label:hindi?'आंशिक प्राप्त':'Partially received',value:partial.toString(),icon:Icons.pending_actions),_InsightTile(label:hindi?'पूरी तरह प्राप्त':'Received',value:received.toString(),icon:Icons.task_alt),Text(hindi?'ऑर्डर सूची':'Order list',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),if(rows.isEmpty)Padding(padding:const EdgeInsets.all(20),child:Text(hindi?'अभी कोई खरीद ऑर्डर नहीं है।':'No purchase orders yet.')),...rows.map((r)=>Card(child:ListTile(title:Text((r['order_no']??'').toString()+' • '+(r['item_name']??'').toString()),subtitle:Text((r['supplier']??'').toString()+' • '+(r['received_qty']??0).toString()+'/'+(r['quantity']??0).toString()),trailing:Text((r['status']??'').toString(),style:const TextStyle(fontWeight:FontWeight.w700)))))]);
+ }));
+}
+class EmployeeAttendanceInsightsScreen extends StatelessWidget {
+ final bool hindi; const EmployeeAttendanceInsightsScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'कर्मचारी अटेंडेंस इनसाइट्स':'Employee Attendance Insights')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getEmployees(),BusinessDatabase.instance.getAttendance()]),builder:(context,snap){
+ if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ':'Could not load attendance'));
+ final employees=snap.data![0] as List<Map<String,Object?>>;final rows=snap.data![1] as List<Map<String,Object?>>;final present=rows.where((r)=>r['status']=='Present').length;final absent=rows.where((r)=>r['status']=='Absent').length;final map=<String,Map<String,int>>{};
+ for(final r in rows){final name=(r['employee_name']??'').toString();final m=map.putIfAbsent(name,()=>{'Present':0,'Absent':0,'Leave':0});final st=(r['status']??'').toString();if(m.containsKey(st))m[st]=(m[st]??0)+1;}
+ return ListView(padding:const EdgeInsets.all(14),children:[Row(children:[Expanded(child:_InsightTile(label:hindi?'कर्मचारी':'Employees',value:employees.length.toString(),icon:Icons.groups_outlined)),const SizedBox(width:8),Expanded(child:_InsightTile(label:hindi?'कुल एंट्री':'Attendance entries',value:rows.length.toString(),icon:Icons.event_note_outlined))]),Row(children:[Expanded(child:_InsightTile(label:hindi?'उपस्थित':'Present',value:present.toString(),icon:Icons.check_circle_outline)),const SizedBox(width:8),Expanded(child:_InsightTile(label:hindi?'अनुपस्थित':'Absent',value:absent.toString(),icon:Icons.cancel_outlined))]),Text(hindi?'कर्मचारी के अनुसार':'By employee',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),if(map.isEmpty)Padding(padding:const EdgeInsets.all(20),child:Text(hindi?'अभी अटेंडेंस रिकॉर्ड नहीं है।':'No attendance records yet.')),...map.entries.map((e)=>Card(child:ListTile(title:Text(e.key),subtitle:Text((hindi?'उपस्थित':'Present')+': '+e.value['Present'].toString()+' • '+(hindi?'अनुपस्थित':'Absent')+': '+e.value['Absent'].toString()+' • '+(hindi?'छुट्टी':'Leave')+': '+e.value['Leave'].toString()))))]);
+ }));
+}
+class _InsightTile extends StatelessWidget {
+ final String label,value;final IconData icon;const _InsightTile({required this.label,required this.value,required this.icon});
+ @override Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(icon,color:const Color(0xFF2563A6)),const SizedBox(height:8),Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900)),Text(label,style:const TextStyle(fontSize:11,color:Colors.grey))])));
+}
+
+void _showMore(bool hi) {
     final items = <(String, String, IconData, Color)>[
       (hi ? 'पेमेंट बाकी' : 'Payments Due', hi ? 'ग्राहकों से लेना बाकी' : 'Outstanding customer invoices', Icons.pending_actions_outlined, const Color(0xFFD97706)),
       (hi ? 'स्मार्ट पेमेंट डैशबोर्ड' : 'Smart Payment Dashboard', hi ? 'प्राप्त, किए गए पेमेंट और बकाया का विश्लेषण' : 'Received, outgoing and due payment insights', Icons.account_balance_wallet_rounded, const Color(0xFF16865A)),
@@ -3160,6 +3192,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'टॉप ग्राहक इनसाइट्स' : 'Top Customer Insights', hi ? 'सबसे अधिक बिलिंग वाले ग्राहक' : 'Rank customers by invoiced value', Icons.leaderboard_outlined, const Color(0xFF16865A)),
       (hi ? 'दोबारा आने वाले ग्राहक' : 'Repeat Customer Insights', hi ? 'बार-बार बिलिंग वाले ग्राहक' : 'See customers with repeat invoices', Icons.people_alt_outlined, const Color(0xFF2563A6)),
       (hi ? 'मासिक तुलना' : 'Monthly Comparison', hi ? 'इस और पिछले महीने का डेटा' : 'Compare this month with last month', Icons.compare_arrows_rounded, const Color(0xFFD18A18)),
+      (hi ? 'स्टॉक मूवमेंट इनसाइट्स' : 'Stock Movement Insights', hi ? 'स्टॉक में जोड़े और घटाए गए यूनिट' : 'Units added and reduced over time', Icons.swap_vert_circle_outlined, const Color(0xFF0F8294)),
+      (hi ? 'खरीद ऑर्डर इनसाइट्स' : 'Purchase Order Insights', hi ? 'पेंडिंग और प्राप्त ऑर्डर का सार' : 'Pending and received order summary', Icons.assignment_turned_in_outlined, const Color(0xFF2563A6)),
+      (hi ? 'कर्मचारी अटेंडेंस इनसाइट्स' : 'Employee Attendance Insights', hi ? 'कर्मचारियों की उपस्थिति का सार' : 'Attendance summary by employee', Icons.fact_check_outlined, const Color(0xFF16865A)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
@@ -3251,6 +3286,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => RepeatCustomerInsightsScreen(hindi: hi)));
                           } else if (name == (hi ? 'मासिक तुलना' : 'Monthly Comparison')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => MonthlyComparisonScreen(hindi: hi)));
+                          } else if (name == (hi ? 'स्टॉक मूवमेंट इनसाइट्स' : 'Stock Movement Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => StockMovementInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'खरीद ऑर्डर इनसाइट्स' : 'Purchase Order Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => PurchaseOrderInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'कर्मचारी अटेंडेंस इनसाइट्स' : 'Employee Attendance Insights')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeAttendanceInsightsScreen(hindi: hi)));
                           } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
                           } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
