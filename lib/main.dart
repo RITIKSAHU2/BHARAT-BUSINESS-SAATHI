@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -200,6 +201,82 @@ class BusinessDatabase {
   Future<int> updateEmployee(int id, String name, String role, String phone, double salary) => _database!.update('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary}, where: 'id = ?', whereArgs: [id]);
   Future<int> deleteEmployee(int id) => _database!.delete('employees', where: 'id = ?', whereArgs: [id]);
   Future<List<Map<String, Object?>>> getAttendance() => _database!.query('attendance', orderBy: 'day DESC');
+  static const List<String> _backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders'];
+  Future<String> exportBackupJson() async {
+    final data = <String, dynamic>{'app':'Bharat Business Saathi','format_version':1,'created_at':DateTime.now().toIso8601String(),'tables':<String,dynamic>{}};
+    final tables = data['tables'] as Map<String,dynamic>;
+    for (final table in _backupTables) {
+      tables[table] = await _database!.query(table);
+    }
+    return const JsonEncoder.withIndent('  ').convert(data);
+  }
+  Future<int> importBackupJson(String raw) async {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map || decoded['app'] != 'Bharat Business Saathi' || decoded['tables'] is! Map) {
+      throw const FormatException('Invalid Bharat Business Saathi backup.');
+    }
+    final tables = decoded['tables'] as Map;
+    for (final entry in tables.entries) {
+      if (!_backupTables.contains(entry.key) || entry.value is! List) throw const FormatException('Backup structure is not valid.');
+      for (final row in entry.value) { if (row is! Map) throw const FormatException('Backup row is not valid.'); }
+    }
+    await _database!.transaction((txn) async {
+      for (final table in _backupTables.reversed) { await txn.delete(table); }
+      for (final table in _backupTables) {
+        final rows = tables[table];
+        if (rows is List) {
+          for (final row in rows) {
+            await txn.insert(table, Map<String,Object?>.from(row as Map), conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+        }
+      }
+    });
+    return tables.values.whereType<List>().fold<int>(0,(sum,rows)=>sum+rows.length);
+  }
+
+}
+
+
+class BusinessBackupScreen extends StatefulWidget {
+  final bool hindi;
+  const BusinessBackupScreen({super.key,required this.hindi});
+  @override State<BusinessBackupScreen> createState()=>_BusinessBackupScreenState();
+}
+class _BusinessBackupScreenState extends State<BusinessBackupScreen> {
+  final controller=TextEditingController();
+  bool busy=false;
+  @override void dispose(){controller.dispose();super.dispose();}
+  Future<void> _create() async {
+    setState(()=>busy=true);
+    try { final data=await BusinessDatabase.instance.exportBackupJson(); controller.text=data; await Clipboard.setData(ClipboardData(text:data)); if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'बैकअप तैयार है और कॉपी हो गया। इसे सुरक्षित नोट्स में सेव करें।':'Backup created and copied. Save it in a secure note.'))); }
+    catch(e){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Backup error: $e')));}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> _restore() async {
+    if(controller.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'पहले बैकअप JSON पेस्ट करें।':'Paste backup JSON first.')));return;}
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(widget.hindi?'डेटा रीस्टोर करें?':'Restore data?'),content:Text(widget.hindi?'यह इस फोन के मौजूदा लोकल बिजनेस डेटा को बैकअप से बदल देगा। पहले मौजूदा डेटा का बैकअप लें।':'This replaces the current local business data on this phone with the backup. Back up current data first.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(widget.hindi?'रद्द करें':'Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(widget.hindi?'रीस्टोर करें':'Restore'))]));
+    if(ok!=true)return;
+    setState(()=>busy=true);
+    try{final count=await BusinessDatabase.instance.importBackupJson(controller.text);if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'रीस्टोर पूरा: $count रिकॉर्ड':'Restore complete: $count records')));}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Restore failed: $e')));}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.hindi?'बैकअप और रीस्टोर':'Backup & Restore')),body:ListView(padding:const EdgeInsets.all(16),children:[
+    Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Icon(Icons.cloud_upload_outlined,size:38,color:Color(0xFF2563A6)),const SizedBox(height:10),Text(widget.hindi?'लोकल डेटा का बैकअप बनाएं':'Create a local data backup',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),const SizedBox(height:6),Text(widget.hindi?'ग्राहक, इनवॉइस, पेमेंट, स्टॉक, खरीद, खर्च और अन्य रिकॉर्ड JSON में कॉपी होंगे।':'Customers, invoices, payments, stock, purchases, expenses and other records are copied as JSON.'),const SizedBox(height:12),FilledButton.icon(onPressed:busy?null:_create,icon:const Icon(Icons.copy),label:Text(widget.hindi?'बैकअप बनाएं और कॉपी करें':'Create & Copy Backup'))] ))),
+    const SizedBox(height:12),Text(widget.hindi?'रीस्टोर के लिए बैकअप JSON यहां पेस्ट करें':'Paste backup JSON here to restore',style:const TextStyle(fontWeight:FontWeight.bold)),const SizedBox(height:8),TextField(controller:controller,minLines:5,maxLines:10,decoration:InputDecoration(border:const OutlineInputBorder(),hintText:widget.hindi?'कॉपी किया हुआ बैकअप यहां पेस्ट करें':'Paste copied backup here')),const SizedBox(height:10),OutlinedButton.icon(onPressed:busy?null:()async{final data=await Clipboard.getData('text/plain');if(data?.text!=null)setState(()=>controller.text=data!.text!);},icon:const Icon(Icons.content_paste),label:Text(widget.hindi?'क्लिपबोर्ड से पेस्ट करें':'Paste from clipboard')),const SizedBox(height:8),FilledButton.icon(onPressed:busy?null:_restore,icon:const Icon(Icons.restore),label:Text(widget.hindi?'डेटा रीस्टोर करें':'Restore Data')),if(busy)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator())),const SizedBox(height:12),Text(widget.hindi?'महत्वपूर्ण: बैकअप को सुरक्षित जगह सेव करें। रीस्टोर करने पर मौजूदा लोकल डेटा बदल जाएगा।':'Important: Keep the backup somewhere safe. Restoring replaces current local data.',style:const TextStyle(color:Colors.deepOrange,fontSize:12))
+  ]));
+}
+
+class CustomerLedgerScreen extends StatelessWidget {
+  final bool hindi;
+  const CustomerLedgerScreen({super.key,required this.hindi});
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'ग्राहक लेजर':'Customer Ledger')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getCustomers(),BusinessDatabase.instance.getInvoices()]),builder:(context,s){if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError)return Center(child:Text('Error: ${s.error}'));final customers=s.data![0] as List<Map<String,Object?>>;final invoices=s.data![1] as List<Map<String,Object?>>;if(customers.isEmpty)return Center(child:Text(hindi?'अभी कोई ग्राहक नहीं है।':'No customers yet.'));return ListView.builder(padding:const EdgeInsets.all(12),itemCount:customers.length,itemBuilder:(context,i){final c=customers[i];final name=(c['name']??'').toString();final rows=invoices.where((x)=>(x['customer']??'').toString()==name).toList();final billed=rows.fold<double>(0,(a,x)=>a+((x['amount'] as num?)?.toDouble()??0));final paid=rows.fold<double>(0,(a,x)=>a+((x['paid'] as num?)?.toDouble()??0));final due=billed-paid;return Card(child:ExpansionTile(title:Text(name,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${hindi?'बिल':'Bills'}: ${rows.length}  •  ${hindi?'बकाया':'Due'}: ₹${due.toStringAsFixed(2)}'),children:[Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${hindi?'कुल बिल':'Billed'}: ₹${billed.toStringAsFixed(2)}'),Text('${hindi?'प्राप्त':'Received'}: ₹${paid.toStringAsFixed(2)}'),Text('${hindi?'बाकी':'Outstanding'}: ₹${due.toStringAsFixed(2)}',style:TextStyle(fontWeight:FontWeight.bold,color:due>0?Colors.deepOrange:Colors.green)),const Divider(),...rows.map((x)=>ListTile(dense:true,title:Text('${x['invoice_no']} • ${x['description']}'),subtitle:Text('${x['created_at']}'),trailing:Text('₹${((x['amount'] as num?)?.toDouble()??0).toStringAsFixed(2)}')))]))]));});});
+}
+
+class SupplierLedgerScreen extends StatelessWidget {
+  final bool hindi;
+  const SupplierLedgerScreen({super.key,required this.hindi});
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'सप्लायर लेजर':'Supplier Ledger')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getSuppliers(),BusinessDatabase.instance.getPurchases()]),builder:(context,s){if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError)return Center(child:Text('Error: ${s.error}'));final suppliers=s.data![0] as List<Map<String,Object?>>;final purchases=s.data![1] as List<Map<String,Object?>>;if(suppliers.isEmpty)return Center(child:Text(hindi?'अभी कोई सप्लायर नहीं है।':'No suppliers yet.'));return ListView.builder(padding:const EdgeInsets.all(12),itemCount:suppliers.length,itemBuilder:(context,i){final c=suppliers[i];final name=(c['name']??'').toString();final rows=purchases.where((x)=>(x['supplier']??'').toString()==name).toList();final total=rows.fold<double>(0,(a,x)=>a+((x['amount'] as num?)?.toDouble()??0));return Card(child:ExpansionTile(title:Text(name,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${hindi?'खरीद रिकॉर्ड':'Purchase records'}: ${rows.length}  •  ${hindi?'कुल खरीद':'Purchases'}: ₹${total.toStringAsFixed(2)}'),children:[Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${hindi?'कुल दर्ज खरीद':'Total recorded purchases'}: ₹${total.toStringAsFixed(2)}',style:const TextStyle(fontWeight:FontWeight.bold)),const Divider(),...rows.map((x)=>ListTile(dense:true,title:Text((x['title']??'').toString()),subtitle:Text('${x['created_at']} • Qty: ${x['quantity']}'),trailing:Text('₹${((x['amount'] as num?)?.toDouble()??0).toStringAsFixed(2)}')))]))]));});});
 }
 
 class BharatBusinessSaathiApp extends StatefulWidget {
@@ -2714,6 +2791,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       (hi ? 'इनवॉइस बकाया अवधि' : 'Invoice Due Aging', hi ? 'कितने दिनों से भुगतान बाकी है' : 'Group unpaid invoices by age', Icons.timelapse_rounded, const Color(0xFFD18A18)),
       (hi ? 'सप्लायर खरीद इतिहास' : 'Supplier Purchase History', hi ? 'सप्लायर के अनुसार खरीद रिकॉर्ड' : 'Purchases grouped by supplier', Icons.local_shipping_outlined, const Color(0xFF2563A6)),
       (hi ? 'खर्च कैटेगरी सारांश' : 'Expense Category Summary', hi ? 'किस कैटेगरी में कितना खर्च' : 'See spending by category', Icons.pie_chart_outline_rounded, const Color(0xFF16865A)),
+      (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
+      (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
+      (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
       (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
@@ -2784,6 +2864,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SupplierPurchaseHistoryScreen(hindi: hi)));
                           } else if (name == (hi ? 'खर्च कैटेगरी सारांश' : 'Expense Category Summary')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExpenseCategorySummaryScreen(hindi: hi)));
+                          } else if (name == (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessBackupScreen(hindi: hi)));
+                          } else if (name == (hi ? 'ग्राहक लेजर' : 'Customer Ledger')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerLedgerScreen(hindi: hi)));
+                          } else if (name == (hi ? 'सप्लायर लेजर' : 'Supplier Ledger')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SupplierLedgerScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
