@@ -1579,7 +1579,8 @@ class SupplierPurchaseHistoryScreen extends StatelessWidget {
         final purchases=snap.data![1] as List<Map<String,Object?>>;
         final names=<String>{...suppliers.map((r)=>(r['name'] as String? ?? '').trim()),...purchases.map((r)=>(r['supplier'] as String? ?? '').trim())}..removeWhere((v)=>v.isEmpty);
         if(names.isEmpty)return Center(child:Text(hi?'अभी सप्लायर खरीद रिकॉर्ड नहीं हैं':'No supplier purchase records yet'));
-        return ListView(padding:const EdgeInsets.all(12),children:names.toList()..sort((a,b)=>a.toLowerCase().compareTo(b.toLowerCase()))..map((name){
+        final sortedNames=names.toList()..sort((a,b)=>a.toLowerCase().compareTo(b.toLowerCase()));
+        return ListView(padding:const EdgeInsets.all(12),children:sortedNames.map((name){
           final rows=purchases.where((r)=>(r['supplier'] as String? ?? '').trim()==name).toList();
           final total=rows.fold<double>(0,(sum,r)=>sum+((r['amount'] as num?)?.toDouble()??0));
           return Card(child:ExpansionTile(leading:const Icon(Icons.local_shipping_outlined),title:Text(name,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text('${rows.length} ${hi?'खरीद रिकॉर्ड':'purchase records'}'),trailing:Text('₹${total.toStringAsFixed(0)}'),children:rows.map((r)=>ListTile(title:Text(r['title'] as String? ?? ''),subtitle:Text('${r['quantity']} • ${r['created_at']}'),trailing:Text('₹${((r['amount'] as num?)?.toDouble()??0).toStringAsFixed(0)}'))).toList()));
