@@ -1674,55 +1674,162 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
   Widget _sum(String label, double value) => Column(children: [Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)), const SizedBox(height: 4), Text('₹${value.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))]);
 }
 
-class BusinessReportsScreen extends StatelessWidget {
+class BusinessReportsScreen extends StatefulWidget {
   final bool hindi;
   const BusinessReportsScreen({super.key, required this.hindi});
-  Future<String> _csv() async {
-    final db = BusinessDatabase.instance;
-    final invoices = await db.getInvoices();
-    final tx = await db.getTransactions();
-    final purchases = await db.getPurchases();
-    final expenses = await db.getExpenses();
-    final b = StringBuffer('Type,Reference,Description,Amount,Received,Date\n');
-    for (final r in invoices) { b.writeln('Invoice,"${r['invoice_no']}","${r['customer']} - ${r['description']}",${r['amount']},${r['paid']},"${r['created_at']}"'); }
-    for (final r in tx) { b.writeln('Transaction,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
-    for (final r in purchases) { b.writeln('Purchase,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
-    for (final r in expenses) { b.writeln('Expense,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
-    return b.toString();
+  @override
+  State<BusinessReportsScreen> createState() => _BusinessReportsScreenState();
+}
+
+class _BusinessReportsScreenState extends State<BusinessReportsScreen> {
+  String period = 'month';
+  late Future<List<dynamic>> data;
+  @override
+  void initState() { super.initState(); reload(); }
+  void reload() => data = Future.wait([
+    BusinessDatabase.instance.getTransactions(),
+    BusinessDatabase.instance.getPurchases(),
+    BusinessDatabase.instance.getExpenses(),
+    BusinessDatabase.instance.getInvoices(),
+  ]);
+
+  bool inPeriod(Object? raw) {
+    final date = DateTime.tryParse(raw?.toString() ?? '');
+    if (date == null) return false;
+    final now = DateTime.now();
+    if (period == 'all') return true;
+    if (period == 'week') return !date.isBefore(DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6)));
+    return date.year == now.year && date.month == now.month;
   }
+
+  double sum(List<Map<String,Object?>> rows, String key) =>
+      rows.fold(0, (v,r) => v + ((r[key] as num?)?.toDouble() ?? 0));
+
+  Future<void> shareReport(Map<String,double> totals) async {
+    final hi = widget.hindi;
+    final pdf = pw.Document();
+    final profile = await BusinessDatabase.instance.getBusinessProfile();
+    final periodName = period == 'week' ? (hi ? 'पिछले 7 दिन' : 'Last 7 days') : period == 'month' ? (hi ? 'इस महीने' : 'This month') : (hi ? 'सभी रिकॉर्ड' : 'All records');
+    pdf.addPage(pw.Page(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(34),
+      build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.Text((profile?['name'] as String?)?.trim().isNotEmpty == true ? profile!['name'] as String : 'BHARAT BUSINESS SAATHI',
+          style: pw.TextStyle(fontSize: 21, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 8),
+        pw.Text(hi ? 'बिजनेस रिपोर्ट • $periodName' : 'Business Report • $periodName',
+          style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 20),
+        ...[
+          (hi ? 'बिक्री' : 'Sales', totals['sales']!),
+          (hi ? 'प्राप्त पेमेंट' : 'Payments received', totals['payments']!),
+          (hi ? 'खरीद' : 'Purchases', totals['purchases']!),
+          (hi ? 'खर्च' : 'Expenses', totals['expenses']!),
+          (hi ? 'कुल इनवॉइस' : 'Total invoiced', totals['billed']!),
+          (hi ? 'इनवॉइस बकाया' : 'Invoice due', totals['due']!),
+        ].map((item) => pw.Container(
+          padding: const pw.EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFE0E6ED)))),
+          child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            pw.Text(item.$1), pw.Text('Rs. ${item.$2.toStringAsFixed(2)}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+          ]),
+        )),
+        pw.Spacer(),
+        pw.Text('Generated using Bharat Business Saathi', style: pw.TextStyle(fontSize: 9, color: PdfColor.fromInt(0xFF808080))),
+      ]),
+    ));
+    await Printing.sharePdf(bytes: await pdf.save(), filename: 'Business_Report.pdf');
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hi = hindi;
-    return Scaffold(appBar: AppBar(title: Text(hi ? 'बिजनेस रिपोर्ट' : 'Business reports')), body: FutureBuilder<List<dynamic>>(
-      future: Future.wait([BusinessDatabase.instance.getTransactions(), BusinessDatabase.instance.getPurchases(), BusinessDatabase.instance.getExpenses(), BusinessDatabase.instance.getInvoices()]),
-      builder: (context, snap) {
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final tx = snap.data![0] as List<Map<String,Object?>>, purchases = snap.data![1] as List<Map<String,Object?>>, expenses = snap.data![2] as List<Map<String,Object?>>, invoices = snap.data![3] as List<Map<String,Object?>>;
-        double sum(List<Map<String,Object?>> rows, String key) => rows.fold(0, (v,r) => v + ((r[key] as num?)?.toDouble() ?? 0));
-        final sales = sum(tx.where((r) => r['kind'] == 'sale').toList(), 'amount');
-        final payments = sum(tx.where((r) => r['kind'] == 'payment').toList(), 'amount');
-        final purchaseTotal = sum(purchases, 'amount'), expenseTotal = sum(expenses, 'amount');
-        final billed = sum(invoices, 'amount'), due = invoices.fold<double>(0, (v,r) => v + ((r['amount'] as num).toDouble() - (r['paid'] as num).toDouble()));
-        return ListView(padding: const EdgeInsets.all(16), children: [
-          Text(hi ? 'आपके सेव किए गए रिकॉर्ड का सार' : 'Summary of your saved records', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-          const SizedBox(height: 12),
-          _report(hi ? 'बिक्री' : 'Sales', sales), _report(hi ? 'पेमेंट रिकॉर्ड' : 'Payment records', payments),
-          _report(hi ? 'खरीद' : 'Purchases', purchaseTotal), _report(hi ? 'खर्च' : 'Expenses', expenseTotal),
-          _report(hi ? 'कुल इनवॉइस' : 'Total invoiced', billed), _report(hi ? 'इनवॉइस बकाया' : 'Invoice due', due),
-          const SizedBox(height: 12),
-          Card(child: ListTile(leading: const Icon(Icons.file_download_outlined), title: Text(hi ? 'CSV डेटा एक्सपोर्ट' : 'Export data as CSV'), subtitle: Text(hi ? 'रिकॉर्ड कॉपी करके शीट में सेव करें' : 'Copy records and save in a spreadsheet'), onTap: () async {
-            final data = await _csv();
-            if (!context.mounted) return;
-            await showDialog<void>(context: context, builder: (d) => AlertDialog(title: Text(hi ? 'CSV डेटा तैयार है' : 'CSV data ready'), content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: SelectableText(data, style: const TextStyle(fontSize: 11)))), actions: [
-              TextButton(onPressed: () { Navigator.pop(d); }, child: Text(hi ? 'बंद करें' : 'Close')),
-              FilledButton.icon(onPressed: () { Clipboard.setData(ClipboardData(text: data)); Navigator.pop(d); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(hi ? 'CSV कॉपी हो गया' : 'CSV copied'))); }, icon: const Icon(Icons.copy), label: Text(hi ? 'कॉपी करें' : 'Copy')),
-            ]));
-          })),
-        ]);
-      },
-    ));
+    final hi = widget.hindi;
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'बिजनेस रिपोर्ट' : 'Business reports')),
+      body: FutureBuilder<List<dynamic>>(
+        future: data,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snap.hasError) return Center(child: Text('${snap.error}'));
+          final txAll = snap.data![0] as List<Map<String,Object?>>;
+          final purchasesAll = snap.data![1] as List<Map<String,Object?>>;
+          final expensesAll = snap.data![2] as List<Map<String,Object?>>;
+          final invoicesAll = snap.data![3] as List<Map<String,Object?>>;
+          final tx = txAll.where((r) => inPeriod(r['created_at'])).toList();
+          final purchases = purchasesAll.where((r) => inPeriod(r['created_at'])).toList();
+          final expenses = expensesAll.where((r) => inPeriod(r['created_at'])).toList();
+          final invoices = invoicesAll.where((r) => inPeriod(r['created_at'])).toList();
+          final totals = <String,double>{
+            'sales': sum(tx.where((r) => r['kind'] == 'sale').toList(), 'amount'),
+            'payments': sum(tx.where((r) => r['kind'] == 'payment').toList(), 'amount'),
+            'purchases': sum(purchases, 'amount'),
+            'expenses': sum(expenses, 'amount'),
+            'billed': sum(invoices, 'amount'),
+            'due': invoices.fold<double>(0, (v,r) => v + (((r['amount'] as num?)?.toDouble() ?? 0) - ((r['paid'] as num?)?.toDouble() ?? 0)).clamp(0, double.infinity)),
+          };
+          return RefreshIndicator(
+            onRefresh: () async { setState(reload); await data; },
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              Text(hi ? 'रिपोर्ट की अवधि चुनें' : 'Choose report period', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 10),
+              SegmentedButton<String>(
+                segments: [
+                  ButtonSegment(value: 'week', label: Text(hi ? '7 दिन' : '7 days')),
+                  ButtonSegment(value: 'month', label: Text(hi ? 'महीना' : 'Month')),
+                  ButtonSegment(value: 'all', label: Text(hi ? 'सभी' : 'All')),
+                ],
+                selected: {period},
+                onSelectionChanged: (value) => setState(() => period = value.first),
+              ),
+              const SizedBox(height: 16),
+              Text(hi ? 'चुनी गई अवधि का सार' : 'Summary for selected period', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              const SizedBox(height: 10),
+              _report(hi ? 'बिक्री' : 'Sales', totals['sales']!),
+              _report(hi ? 'प्राप्त पेमेंट' : 'Payments received', totals['payments']!),
+              _report(hi ? 'खरीद' : 'Purchases', totals['purchases']!),
+              _report(hi ? 'खर्च' : 'Expenses', totals['expenses']!),
+              _report(hi ? 'कुल इनवॉइस' : 'Total invoiced', totals['billed']!),
+              _report(hi ? 'इनवॉइस बकाया' : 'Invoice due', totals['due']!),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () => shareReport(totals),
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: Text(hi ? 'PDF रिपोर्ट शेयर करें' : 'Share PDF report'),
+              ),
+              const SizedBox(height: 8),
+              Card(child: ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: Text(hi ? 'CSV डेटा एक्सपोर्ट' : 'Export data as CSV'),
+                subtitle: Text(hi ? 'सभी रिकॉर्ड कॉपी करके शीट में सेव करें' : 'Copy all records and save in a spreadsheet'),
+                onTap: () async {
+                  final b = StringBuffer('Type,Reference,Description,Amount,Received,Date\\n');
+                  for (final r in invoicesAll) { b.writeln('Invoice,"${r['invoice_no']}","${r['customer']} - ${r['description']}",${r['amount']},${r['paid']},"${r['created_at']}"'); }
+                  for (final r in txAll) { b.writeln('Transaction,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
+                  for (final r in purchasesAll) { b.writeln('Purchase,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
+                  for (final r in expensesAll) { b.writeln('Expense,"","${r['title']}",${r['amount']},,"${r['created_at']}"'); }
+                  final csv = b.toString();
+                  await showDialog<void>(context: context, builder: (d) => AlertDialog(
+                    title: Text(hi ? 'CSV डेटा तैयार है' : 'CSV data ready'),
+                    content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: SelectableText(csv, style: const TextStyle(fontSize: 11)))),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(d), child: Text(hi ? 'बंद करें' : 'Close')),
+                      FilledButton.icon(onPressed: () { Clipboard.setData(ClipboardData(text: csv)); Navigator.pop(d); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(hi ? 'CSV कॉपी हो गया' : 'CSV copied'))); }, icon: const Icon(Icons.copy), label: Text(hi ? 'कॉपी करें' : 'Copy')),
+                    ],
+                  ));
+                },
+              )),
+            ]),
+          );
+        },
+      ),
+    );
   }
-  Widget _report(String label, double value) => Card(child: ListTile(leading: const Icon(Icons.analytics_outlined, color: Color(0xFF1769C2)), title: Text(label), trailing: Text('₹${value.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800))));
+
+  Widget _report(String label, double value) => Card(child: ListTile(
+    leading: const Icon(Icons.analytics_outlined, color: Color(0xFF1769C2)),
+    title: Text(label),
+    trailing: Text('₹${value.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+  ));
 }
 
 
