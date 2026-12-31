@@ -1388,7 +1388,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessKnowledgeScreen(hindi: hi)));
-                          } else if (name == (hi ? 'बिलिंग' : 'Billing')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi)));\n                          } else if (name == (hi ? 'रिपोर्ट' : 'Reports')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessReportsScreen(hindi: hi)));\n                          } else if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
+                          } else if (name == (hi ? 'बिलिंग' : 'Billing')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => InvoiceCenterScreen(hindi: hi)));
+                          } else if (name == (hi ? 'रिपोर्ट' : 'Reports')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessReportsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'सप्लायर' : 'Suppliers')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SuppliersScreen(hindi: hi)));
                           } else if (name == (hi ? 'खरीदारी' : 'Purchases')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(hindi: hi, mode: 'purchase')));
