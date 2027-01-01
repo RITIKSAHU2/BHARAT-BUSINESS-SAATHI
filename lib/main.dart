@@ -1049,6 +1049,11 @@ class _LoginScreenState extends State<LoginScreen> {
         return hi ? 'मोबाइल नंबर सही नहीं है। 10 अंकों का भारतीय नंबर डालें।' : 'Invalid mobile number. Enter a valid 10-digit Indian number.';
       case 'too-many-requests':
         return hi ? 'बहुत बार OTP माँगा गया है। कुछ समय बाद दोबारा कोशिश करें।' : 'Too many OTP requests. Please try again later.';
+      case 'billing-not-enabled':
+      case 'billing_not_enabled':
+        return hi
+            ? 'Firebase में वास्तविक SMS OTP के लिए Billing चालू करना आवश्यक है। अभी ईमेल लॉगिन इस्तेमाल करें; कोई शुल्क अपने-आप नहीं लगाया जाएगा।'
+            : 'Firebase Billing is required for real SMS OTP. Use email sign-in for now; no billing has been enabled.';
       case 'quota-exceeded':
         return hi ? 'Firebase की SMS सीमा पूरी हो गई है। बाद में कोशिश करें।' : 'Firebase SMS quota has been exceeded. Try again later.';
       case 'operation-not-allowed':
@@ -1068,8 +1073,79 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _sendOtp() async {
     final raw = input.text.trim().replaceAll(RegExp(r'[\\s-()]'), '');
-    final digits = raw.startsWith('+91') ? raw.substring(3) : raw.startsWith('91') && raw.length == 12 ? raw.substring(2) : raw;
-    if (!RegExp(r'^[6-9][0-9]{9}  Future<void> _verifyOtp() async {
+    final digits = raw.startsWith('+91')
+        ? raw.substring(3)
+        : (raw.startsWith('91') && raw.length == 12 ? raw.substring(2) : raw);
+    if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(digits)) {
+      setState(() {
+        errorText = widget.hindi
+            ? 'सही 10 अंकों का भारतीय मोबाइल नंबर डालें।'
+            : 'Enter a valid 10-digit Indian mobile number.';
+      });
+      return;
+    }
+    final phone = '+91$digits';
+    setState(() { busy = true; errorText = null; });
+    try {
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: phone,
+        timeout: const Duration(seconds: 60),
+        forceResendingToken: resendToken,
+        verificationCompleted: (credential) async {
+          try {
+            await FirebaseAuth.instance.signInWithCredential(credential);
+            await _recordLoginActivity('Phone sign-in');
+            if (mounted) {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)),
+              );
+            }
+          } on FirebaseAuthException catch (e) {
+            if (mounted) setState(() => errorText = _phoneErrorMessage(e));
+          } catch (_) {
+            if (mounted) setState(() => errorText = widget.hindi
+                ? 'फोन लॉगिन पूरा नहीं हुआ। OTP से कोशिश करें।'
+                : 'Phone sign-in could not be completed. Try the OTP instead.');
+          }
+        },
+        verificationFailed: (e) {
+          if (mounted) setState(() {
+            busy = false;
+            errorText = _phoneErrorMessage(e);
+          });
+        },
+        codeSent: (id, token) {
+          if (mounted) setState(() {
+            verificationId = id;
+            resendToken = token;
+            codeSent = true;
+            busy = false;
+            errorText = widget.hindi
+                ? 'OTP भेज दिया गया है। SMS में आया 6 अंकों का कोड डालें।'
+                : 'OTP sent. Enter the 6-digit code from SMS.';
+          });
+        },
+        codeAutoRetrievalTimeout: (id) {
+          verificationId = id;
+          if (mounted) setState(() => busy = false);
+        },
+      );
+    } on FirebaseAuthException catch (e) {
+      if (mounted) setState(() {
+        busy = false;
+        errorText = _phoneErrorMessage(e);
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        busy = false;
+        errorText = widget.hindi
+            ? 'OTP भेजा नहीं जा सका। इंटरनेट और Firebase सेटिंग जाँचें।'
+            : 'Could not send OTP. Check internet and Firebase settings.';
+      });
+    }
+  }
+
+  Future<void> _verifyOtp() async {
     if (verificationId == null || otp.text.trim().length < 6) {
       setState(() => errorText = widget.hindi ? '6 अंकों का OTP भरें।' : 'Enter the 6-digit OTP.');
       return;
