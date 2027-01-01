@@ -3441,7 +3441,6 @@ class _AccountingJournalScreenState extends State<AccountingJournalScreen> {
  ...balances.map((a){final d=(a['debit_total'] as num?)?.toDouble()??0;final cr=(a['credit_total'] as num?)?.toDouble()??0;return Card(child:ListTile(title:Text(label((a['code']??'').toString())),subtitle:Text((a['type']??'').toString()),trailing:Text('Dr ₹'+d.toStringAsFixed(0)+'\nCr ₹'+cr.toStringAsFixed(0),textAlign:TextAlign.end)));}),
  ]);
  }));
- }
 }
 
 class MerchantCatalogScreen extends StatelessWidget {
