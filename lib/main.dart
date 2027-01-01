@@ -3357,6 +3357,48 @@ class AiStockReorderScreen extends StatelessWidget {
   );
 }
 
+
+class MerchantCatalogScreen extends StatelessWidget {
+ final bool hindi; const MerchantCatalogScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'डिजिटल प्रोडक्ट कैटलॉग':'Digital Product Catalog')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getBusinessProfile(),BusinessDatabase.instance.getProducts()]),builder:(context,s){
+ if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+ if(s.hasError||!s.hasData)return Center(child:Text(hindi?'कैटलॉग लोड नहीं हुआ।':'Could not load catalog.'));
+ final p=s.data![0] as Map<String,Object?>?;final products=s.data![1] as List<Map<String,Object?>>;final name=(p?['name']??'My Business').toString();final phone=(p?['phone']??'').toString();
+ final lines=<String>[name,hindi?'उत्पाद सूची':'Product Catalog',''];for(final x in products){lines.add((x['name']??'').toString()+' — ₹'+_aiNum(x['price']).toStringAsFixed(2));}if(phone.isNotEmpty)lines.add((hindi?'संपर्क: ':'Contact: ')+phone);
+ return ListView(padding:const EdgeInsets.all(14),children:[_AiInsightCard(title:name,detail:hindi?'सेव किए गए उत्पादों से शेयर करने योग्य टेक्स्ट कैटलॉग।':'Shareable text catalog from saved products.',icon:Icons.storefront_outlined),_InsightTile(label:hindi?'कैटलॉग में उत्पाद':'Products in catalog',value:products.length.toString(),icon:Icons.inventory_2_outlined),...products.map((x)=>Card(child:ListTile(title:Text((x['name']??'').toString()),trailing:Text('₹'+_aiNum(x['price']).toStringAsFixed(2))))),FilledButton.icon(onPressed:products.isEmpty?null:()async{await Clipboard.setData(ClipboardData(text:lines.join('\n')));if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(hindi?'कैटलॉग कॉपी हो गया। WhatsApp में पेस्ट करें।':'Catalog copied. Paste it into WhatsApp.')));},icon:const Icon(Icons.copy),label:Text(hindi?'कैटलॉग कॉपी करें':'Copy catalog text'))]);
+ }));
+}
+
+class CustomerLoyaltyScreen extends StatelessWidget {
+ final bool hindi;const CustomerLoyaltyScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'ग्राहक लॉयल्टी इनसाइट्स':'Customer Loyalty Insights')),body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getInvoices(),builder:(context,s){
+ if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError||!s.hasData)return Center(child:Text('Could not load customer records.'));
+ final g=<String,List<Map<String,Object?>>>{};for(final r in s.data!){final n=(r['customer']??'').toString().trim();if(n.isNotEmpty)(g[n]??=<Map<String,Object?>>[]).add(r);}
+ final ranked=g.entries.toList()..sort((a,b)=>b.value.fold<double>(0,(v,r)=>v+_aiNum(r['amount'])).compareTo(a.value.fold<double>(0,(v,r)=>v+_aiNum(r['amount']))));
+ return ListView(padding:const EdgeInsets.all(14),children:[_InsightTile(label:hindi?'पहचाने गए ग्राहक':'Customers identified',value:ranked.length.toString(),icon:Icons.loyalty_outlined),_AiInsightCard(title:hindi?'लॉयल्टी का आधार':'How loyalty is measured',detail:hindi?'इनवॉइस की संख्या और कुल बिलिंग से क्रम। यह रिवॉर्ड पॉइंट बैलेंस नहीं है।':'Ranks customers by invoice count and total billed. This is not a reward-points balance.',icon:Icons.info_outline),...ranked.map((e){final total=e.value.fold<double>(0,(v,r)=>v+_aiNum(r['amount']));return _AiInsightCard(title:e.key,detail:e.value.length.toString()+(hindi?' इनवॉइस • कुल बिल ':' invoices • total billed ')+_aiMoney(total),icon:Icons.workspace_premium_outlined,color:e.value.length>=5?const Color(0xFF16865A):const Color(0xFF2563A6));})]);
+ }));
+}
+
+class CustomerSegmentsScreen extends StatelessWidget {
+ final bool hindi;const CustomerSegmentsScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'ग्राहक सेगमेंट':'Customer Segments')),body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getInvoices(),builder:(context,s){
+ if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError||!s.hasData)return const Center(child:Text('Could not load data.'));
+ final data=<String,Map<String,Object?>>{};for(final r in s.data!){final n=(r['customer']??'').toString().trim();if(n.isEmpty)continue;final x=data.putIfAbsent(n,()=>{'count':0,'total':0.0,'last':DateTime(2000)});x['count']=(x['count'] as int)+1;x['total']=(x['total'] as double)+_aiNum(r['amount']);final d=_aiParseDate(r['created_at']);if(d!=null&&d.isAfter(x['last'] as DateTime))x['last']=d;}
+ final vip=<String>[],regular=<String>[],other=<String>[];for(final e in data.entries){final count=e.value['count'] as int;final total=e.value['total'] as double;final days=DateTime.now().difference(e.value['last'] as DateTime).inDays;if(count>=5||total>=10000)vip.add(e.key);else if(days<=30&&count>=2)regular.add(e.key);else other.add(e.key);}
+ Widget group(String title,List<String> names)=>Card(child:ExpansionTile(title:Text(title),trailing:Text(names.length.toString()),children:names.isEmpty?[const ListTile(title:Text('No customers'))]:names.map((n)=>ListTile(title:Text(n))).toList()));
+ return ListView(padding:const EdgeInsets.all(14),children:[_AiInsightCard(title:hindi?'सेगमेंट नियम':'Segment rules',detail:hindi?'VIP: 5+ इनवॉइस या ₹10,000+ बिलिंग। नियमित: 30 दिनों में सक्रिय और 2+ इनवॉइस। बाकी नए/निष्क्रिय।':'VIP: 5+ invoices or ₹10,000+ billed. Regular: active within 30 days and 2+ invoices. Others are new/inactive.',icon:Icons.info_outline),group(hindi?'प्रीमियम ग्राहक':'VIP customers',vip),group(hindi?'नियमित ग्राहक':'Regular customers',regular),group(hindi?'नए / निष्क्रिय ग्राहक':'New / inactive customers',other)]);
+ }));
+}
+
+class GstReadinessScreen extends StatelessWidget {
+ final bool hindi;const GstReadinessScreen({super.key,required this.hindi});
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'GST रिकॉर्ड तैयारी चेक':'GST Record Readiness Check')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getBusinessProfile(),BusinessDatabase.instance.getInvoices()]),builder:(context,s){
+ if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError||!s.hasData)return const Center(child:Text('Could not load records.'));
+ final p=s.data![0] as Map<String,Object?>?;final inv=s.data![1] as List<Map<String,Object?>>;final checks=<String,bool>{'Business name':(p?['name']??'').toString().trim().isNotEmpty,'Business address':(p?['address']??'').toString().trim().isNotEmpty,'Contact number':(p?['phone']??'').toString().trim().isNotEmpty,'Email':(p?['email']??'').toString().trim().isNotEmpty,'GSTIN entered':(p?['gstin']??'').toString().trim().isNotEmpty,'Invoice records available':inv.isNotEmpty};final done=checks.values.where((v)=>v).length;
+ return ListView(padding:const EdgeInsets.all(14),children:[_InsightTile(label:hindi?'पूरे चेक':'Checks completed',value:done.toString()+'/'+checks.length.toString(),icon:Icons.fact_check_outlined),_AiInsightCard(title:hindi?'यह कानूनी GST सलाह नहीं है':'Not GST or legal advice',detail:hindi?'यह केवल सेव प्रोफाइल और इनवॉइस रिकॉर्ड की पूर्णता जाँचता है। GST पंजीकरण या रिटर्न की सही स्थिति तय नहीं करता।':'Checks only saved profile and invoice completeness. It does not determine GST registration requirements or filing correctness.',icon:Icons.info_outline,color:Colors.orange),...checks.entries.map((e)=>Card(child:ListTile(leading:Icon(e.value?Icons.check_circle:Icons.radio_button_unchecked,color:e.value?Colors.green:Colors.orange),title:Text(e.key),trailing:Text(e.value?'Present':'Add'))))]);
+ }));
+}
+
 class CompetitorMarketInsightsScreen extends StatefulWidget {
   final bool hindi;
   const CompetitorMarketInsightsScreen({super.key, required this.hindi});
@@ -3730,7 +3772,11 @@ void _showMore(bool hi) {
       (hi ? 'AI ग्राहक वापसी संकेत' : 'AI Customer Win-back', hi ? 'पुराने ग्राहकों के फॉलो-अप संकेत' : 'Follow-up signals for past customers', Icons.person_search_outlined, const Color(0xFF16865A)),
       (hi ? 'AI खर्च असामान्यता' : 'AI Expense Spike Signals', hi ? 'कैटेगरी औसत से अधिक खर्च' : 'Expenses high vs category history', Icons.warning_amber_rounded, const Color(0xFFD97706)),
       (hi ? 'AI स्टॉक रीऑर्डर सलाह' : 'AI Stock Reorder Advisor', hi ? 'स्टॉक मूवमेंट के आधार पर समीक्षा' : 'Review stock using recorded outflow', Icons.inventory_2_outlined, const Color(0xFF0F8294)),
-      (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'बिजनेस डेटा का क्लाउड बैकअप और रीस्टोर' : 'Back up and restore business data in the cloud', Icons.cloud_sync_outlined, const Color(0xFF2563A6)),
+      (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog', hi ? 'उत्पाद सूची कॉपी करके शेयर करें' : 'Copy and share your product list', Icons.storefront_outlined, const Color(0xFF2563A6)),
+       (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights', hi ? 'बार-बार खरीदने वाले ग्राहक पहचानें' : 'Identify repeat and high-value customers', Icons.loyalty_outlined, const Color(0xFF16865A)),
+       (hi ? 'ग्राहक सेगमेंट' : 'Customer Segments', hi ? 'ग्राहकों को समूहों में बाँटें' : 'Group customers by invoice activity', Icons.groups_2_outlined, const Color(0xFF0F8294)),
+       (hi ? 'GST रिकॉर्ड तैयारी चेक' : 'GST Record Readiness Check', hi ? 'प्रोफाइल और इनवॉइस रिकॉर्ड जाँचें' : 'Check profile and invoice completeness', Icons.fact_check_outlined, const Color(0xFFD97706)),
+       (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'बिजनेस डेटा का क्लाउड बैकअप और रीस्टोर' : 'Back up and restore business data in the cloud', Icons.cloud_sync_outlined, const Color(0xFF2563A6)),
 (hi ? 'मेरे बिजनेस' : 'My Businesses', hi ? 'अलग-अलग कारोबार मैनेज करें' : 'Manage separate businesses', Icons.store_mall_directory_outlined, const Color(0xFF1769C2)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
@@ -3851,7 +3897,15 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiExpenseSpikeScreen(hindi: hi)));
                           } else if (name == (hi ? 'AI स्टॉक रीऑर्डर सलाह' : 'AI Stock Reorder Advisor')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiStockReorderScreen(hindi: hi)));
-                          } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
+                          } else if (name == (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => MerchantCatalogScreen(hindi: hi)));
+                           } else if (name == (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerLoyaltyScreen(hindi: hi)));
+                           } else if (name == (hi ? 'ग्राहक सेगमेंट' : 'Customer Segments')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerSegmentsScreen(hindi: hi)));
+                           } else if (name == (hi ? 'GST रिकॉर्ड तैयारी चेक' : 'GST Record Readiness Check')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => GstReadinessScreen(hindi: hi)));
+                           } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CloudSyncScreen(hindi: hi)));
                           } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
                             final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => BusinessManagerScreen(hindi: hi)));
