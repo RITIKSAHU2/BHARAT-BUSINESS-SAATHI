@@ -60,7 +60,7 @@ class BusinessDatabase {
     }
   }
 
-  Future<Database> _openBusinessFile(String path) => openDatabase(path, version: 16,
+  Future<Database> _openBusinessFile(String path) => openDatabase(path, version: 17,
     onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -76,6 +76,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, employee_name TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL)');
         await db.execute('CREATE TABLE business_profile (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, type TEXT, phone TEXT, email TEXT, address TEXT, gstin TEXT)');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL, customer TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, discount REAL NOT NULL DEFAULT 0, tax_rate REAL NOT NULL DEFAULT 0, tax_amount REAL NOT NULL DEFAULT 0, phone TEXT)');
+        await db.execute('CREATE TABLE invoice_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, amount REAL NOT NULL, method TEXT NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE competitor_observations (id INTEGER PRIMARY KEY AUTOINCREMENT, competitor TEXT NOT NULL, item_name TEXT NOT NULL, category TEXT, market_price REAL NOT NULL, note TEXT, observed_at TEXT NOT NULL)');
@@ -118,6 +119,7 @@ class BusinessDatabase {
           await db.execute('CREATE TABLE IF NOT EXISTS journal_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, account_code TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0)');
         }
         if (oldVersion < 16) await db.execute('CREATE TABLE IF NOT EXISTS business_records (id INTEGER PRIMARY KEY AUTOINCREMENT, record_type TEXT NOT NULL, title TEXT NOT NULL, detail TEXT, extra TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL)');
+        if (oldVersion < 17) await db.execute('CREATE TABLE IF NOT EXISTS invoice_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, amount REAL NOT NULL, method TEXT NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
     });
 
 
@@ -290,6 +292,9 @@ class BusinessDatabase {
   }
   Future<int> addInvoice(String invoiceNo, String customer, String description, double amount, double paid, {String phone = '', double discount = 0, double taxRate = 0, double taxAmount = 0}) async {
     final id = await _database!.insert('invoices', {'invoice_no': invoiceNo.trim(), 'customer': customer.trim(), 'description': description.trim(), 'amount': amount, 'paid': paid, 'phone': phone.trim(), 'discount': discount, 'tax_rate': taxRate, 'tax_amount': taxAmount, 'created_at': DateTime.now().toIso8601String()});
+    if (paid > 0) {
+      await _database!.insert('invoice_payments', {'invoice_id': id, 'amount': paid, 'method': 'Initial payment', 'note': 'Payment received when invoice was created', 'paid_at': DateTime.now().toIso8601String()});
+    }
     await _syncCustomerBalance(customer.trim());
     return id;
   }
@@ -307,6 +312,22 @@ class BusinessDatabase {
     await _syncCustomerBalance(rows.first['customer'] as String);
     return count;
   }
+  Future<int> recordInvoicePayment(int invoiceId, double amount, {String method = 'Cash', String note = ''}) async {
+    if (amount <= 0) return 0;
+    return _database!.transaction((txn) async {
+      final rows = await txn.query('invoices', columns: ['customer', 'amount', 'paid'], where: 'id = ?', whereArgs: [invoiceId], limit: 1);
+      if (rows.isEmpty) return 0;
+      final invoice = rows.first;
+      final total = (invoice['amount'] as num).toDouble();
+      final alreadyPaid = (invoice['paid'] as num).toDouble();
+      if (amount > total - alreadyPaid + 0.001) return 0;
+      await txn.insert('invoice_payments', {'invoice_id': invoiceId, 'amount': amount, 'method': method.trim().isEmpty ? 'Cash' : method.trim(), 'note': note.trim(), 'paid_at': DateTime.now().toIso8601String()});
+      await txn.update('invoices', {'paid': alreadyPaid + amount}, where: 'id = ?', whereArgs: [invoiceId]);
+      await txn.rawUpdate('UPDATE customers SET balance = (SELECT COALESCE(SUM(amount - paid), 0) FROM invoices WHERE customer = ?) WHERE name = ?', [invoice['customer'], invoice['customer']]);
+      return 1;
+    });
+  }
+  Future<List<Map<String, Object?>>> getInvoicePayments(int invoiceId) => _database!.query('invoice_payments', where: 'invoice_id = ?', whereArgs: [invoiceId], orderBy: 'paid_at DESC');
   Future<List<Map<String, Object?>>> getSupplierPayments(String supplier) => _database!.query('supplier_payments', where: 'supplier = ?', whereArgs: [supplier], orderBy: 'paid_at DESC');
   Future<int> addSupplierPayment(String supplier, double amount, String note) => _database!.insert('supplier_payments', {'supplier': supplier.trim(), 'amount': amount, 'note': note.trim(), 'paid_at': DateTime.now().toIso8601String()});
   Future<List<Map<String, Object?>>> getAllSupplierPayments() => _database!.query('supplier_payments', orderBy: 'paid_at DESC');
@@ -2859,6 +2880,24 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
     await Printing.sharePdf(bytes: await pdf.save(), filename: 'Invoice_${row['invoice_no']}.pdf');
   }
 
+  Future<void> showPaymentHistory(Map<String, Object?> row) async {
+    final history = await BusinessDatabase.instance.getInvoicePayments(row['id'] as int);
+    if (!mounted) return;
+    final hi = widget.hindi;
+    showDialog<void>(context: context, builder: (d) => AlertDialog(
+      title: Text(hi ? 'भुगतान इतिहास' : 'Payment history'),
+      content: SizedBox(width: 360, child: history.isEmpty
+        ? Text(hi ? 'इस इनवॉइस का अलग भुगतान रिकॉर्ड उपलब्ध नहीं है।' : 'No separate payment entries are available for this invoice.')
+        : ListView(shrinkWrap: true, children: history.map((p) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.payments_outlined, color: Colors.green),
+            title: Text('₹${(p['amount'] as num).toStringAsFixed(2)}'),
+            subtitle: Text('${p['method']} • ${p['paid_at']}${(p['note'] as String?)?.isNotEmpty == true ? '\n${p['note']}' : ''}'),
+          )).toList())),
+      actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(hi ? 'बंद करें' : 'Close'))],
+    ));
+  }
+
   void showInvoiceDetails(Map<String, Object?> row) {
     final total = (row['amount'] as num).toDouble();
     final received = (row['paid'] as num).toDouble();
@@ -2880,6 +2919,7 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
           style: TextStyle(fontWeight: FontWeight.bold, color: due <= 0 ? Colors.green : Colors.orange)),
       ]),
       actions: [
+        TextButton.icon(onPressed: () async { Navigator.pop(d); await showPaymentHistory(row); }, icon: const Icon(Icons.history), label: Text(hi ? 'पेमेंट हिस्ट्री' : 'Payment history')),
         TextButton.icon(onPressed: () async { Navigator.pop(d); await shareInvoicePdf(row); }, icon: const Icon(Icons.picture_as_pdf_outlined), label: Text(hi ? 'PDF शेयर करें' : 'Share PDF')),
         FilledButton(onPressed: () => Navigator.pop(d), child: Text(hi ? 'बंद करें' : 'Close')),
       ],
@@ -2887,21 +2927,33 @@ class _InvoiceCenterScreenState extends State<InvoiceCenterScreen> {
   }
   Future<void> markPaid(Map<String, Object?> row) async {
     final total = (row['amount'] as num).toDouble();
-    final controller = TextEditingController(text: total.toStringAsFixed(0));
+    final alreadyPaid = (row['paid'] as num).toDouble();
+    final due = (total - alreadyPaid).clamp(0, double.infinity).toDouble();
+    final amount = TextEditingController(text: due.toStringAsFixed(2));
+    final method = TextEditingController(text: 'Cash');
+    final note = TextEditingController();
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
-      title: Text(widget.hindi ? 'प्राप्त भुगतान अपडेट करें' : 'Update received payment'),
-      content: TextField(controller: controller, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: widget.hindi ? 'कुल प्राप्त राशि ₹' : 'Total received ₹')),
+      title: Text(widget.hindi ? 'नया भुगतान दर्ज करें' : 'Record a payment'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(widget.hindi ? 'बाकी राशि: ₹${due.toStringAsFixed(2)}' : 'Balance due: ₹${due.toStringAsFixed(2)}'),
+        TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: widget.hindi ? 'अभी प्राप्त राशि ₹' : 'Amount received now ₹')),
+        TextField(controller: method, decoration: InputDecoration(labelText: widget.hindi ? 'पेमेंट तरीका' : 'Payment method')),
+        TextField(controller: note, decoration: InputDecoration(labelText: widget.hindi ? 'नोट (वैकल्पिक)' : 'Note (optional)')),
+      ])),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: Text(widget.hindi ? 'रद्द' : 'Cancel')), FilledButton(onPressed: () {
-        final v = double.tryParse(controller.text) ?? -1;
-        if (v < 0 || v > total) return;
+        final v = double.tryParse(amount.text) ?? -1;
+        if (v <= 0 || v > due) return;
         Navigator.pop(d, true);
-      }, child: Text(widget.hindi ? 'अपडेट' : 'Update'))],
+      }, child: Text(widget.hindi ? 'भुगतान सेव करें' : 'Save payment'))],
     ));
     if (ok == true) {
-      await BusinessDatabase.instance.updateInvoicePaid(row['id'] as int, double.parse(controller.text));
+      final saved = await BusinessDatabase.instance.recordInvoicePayment(row['id'] as int, double.parse(amount.text), method: method.text, note: note.text);
+      if (saved == 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.hindi ? 'भुगतान सेव नहीं हुआ। बाकी राशि जाँचें।' : 'Payment was not saved. Check the remaining balance.')));
+      }
       if (mounted) setState(reload);
     }
-    controller.dispose();
+    amount.dispose(); method.dispose(); note.dispose();
   }
   @override
   Widget build(BuildContext context) {
