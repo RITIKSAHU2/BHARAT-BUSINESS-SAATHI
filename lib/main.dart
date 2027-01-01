@@ -2414,7 +2414,14 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
         ])),
         const SizedBox(height: 16),
         TextField(controller: name, decoration: InputDecoration(labelText: hi ? 'बिजनेस का नाम *' : 'Business name *', prefixIcon: const Icon(Icons.store))),
-        const SizedBox(height: 10), TextField(controller: type, decoration: InputDecoration(labelText: hi ? 'बिजनेस का प्रकार' : 'Business type', prefixIcon: const Icon(Icons.category_outlined))),
+        const SizedBox(height: 10), DropdownButtonFormField<String>(
+          value: type.text.isEmpty ? null : (['Retail / दुकान','Wholesale / थोक','Manufacturing / निर्माण','Service / सेवा','Restaurant / Food','E-commerce / Online','Freelancer / Professional','Distributor / सप्लायर','Other / अन्य'].contains(type.text) ? type.text : 'Other / अन्य'),
+          decoration: InputDecoration(labelText: hi ? 'बिजनेस का प्रकार' : 'Business type', prefixIcon: const Icon(Icons.category_outlined)),
+          items: ['Retail / दुकान','Wholesale / थोक','Manufacturing / निर्माण','Service / सेवा','Restaurant / Food','E-commerce / Online','Freelancer / Professional','Distributor / सप्लायर','Other / अन्य'].map((v)=>DropdownMenuItem<String>(value:v,child:Text(v))).toList(),
+          onChanged: (v) { type.text = v == 'Other / अन्य' ? '' : (v ?? ''); },
+        ),
+        const SizedBox(height: 8),
+        TextField(controller: type, decoration: InputDecoration(labelText: hi ? 'कस्टम प्रकार (यदि Other चुना है)' : 'Custom type (if Other selected)', prefixIcon: const Icon(Icons.edit_outlined))),
         const SizedBox(height: 10), TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: hi ? 'बिजनेस मोबाइल' : 'Business phone', prefixIcon: const Icon(Icons.phone_outlined))),
         const SizedBox(height: 10), TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email_outlined))),
         const SizedBox(height: 10), TextField(controller: address, maxLines: 2, decoration: InputDecoration(labelText: hi ? 'पता' : 'Address', prefixIcon: const Icon(Icons.location_on_outlined))),
@@ -3707,6 +3714,96 @@ class _CompetitorMarketInsightsScreenState extends State<CompetitorMarketInsight
 }
 
 
+
+class BusinessExportCenterScreen extends StatefulWidget {
+  final bool hindi;
+  const BusinessExportCenterScreen({super.key, required this.hindi});
+  @override State<BusinessExportCenterScreen> createState()=>_BusinessExportCenterScreenState();
+}
+class _BusinessExportCenterScreenState extends State<BusinessExportCenterScreen> {
+  bool busy=false;
+  String _cell(Object? value) => '"${(value??'').toString().replaceAll('"','""')}"';
+  Future<void> _exportCsv() async {
+    setState(()=>busy=true);
+    try {
+      final decoded=jsonDecode(await BusinessDatabase.instance.exportBackupJson()) as Map<String,dynamic>;
+      final tables=decoded['tables'] as Map<String,dynamic>;
+      final rows=<String>['table,record_id,field,value'];
+      for(final entry in tables.entries) {
+        if(entry.value is! List) continue;
+        for(final row in (entry.value as List)) {
+          if(row is! Map) continue;
+          final id=row['id']??'';
+          for(final field in row.entries) {
+            rows.add([_cell(entry.key),_cell(id),_cell(field.key),_cell(field.value)].join(','));
+          }
+        }
+      }
+      await Clipboard.setData(ClipboardData(text:rows.join('\n')));
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'CSV डेटा कॉपी हो गया। इसे Excel या Sheets में पेस्ट करें।':'CSV data copied. Paste it into Excel or Sheets.')));
+    } catch(e) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Export failed: $e')));
+    } finally { if(mounted)setState(()=>busy=false); }
+  }
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.hindi?'डेटा एक्सपोर्ट सेंटर':'Data Export Center')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      Card(child:ListTile(leading:const Icon(Icons.picture_as_pdf,color:Color(0xFFB45309)),title:Text(widget.hindi?'PDF रिपोर्ट':'PDF Reports'),subtitle:Text(widget.hindi?'बिजनेस रिपोर्ट सेक्शन में PDF रिपोर्ट बनाएं।':'Create printable PDF reports from Business Reports.'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>BusinessReportsScreen(hindi:widget.hindi))))),
+      Card(child:ListTile(leading:const Icon(Icons.table_chart,color:Color(0xFF16865A)),title:Text(widget.hindi?'CSV / Excel-compatible डेटा':'CSV / Excel-compatible data'),subtitle:Text(widget.hindi?'सभी टेबल का डेटा CSV में कॉपी करें; Excel में खोला जा सकता है।':'Copy all table data as CSV; it can be opened in Excel.'),trailing:const Icon(Icons.copy),onTap:busy?null:_exportCsv)),
+      Card(child:ListTile(leading:const Icon(Icons.backup_outlined,color:Color(0xFF7C3AED)),title:Text(widget.hindi?'पूरा JSON बैकअप':'Complete JSON backup'),subtitle:Text(widget.hindi?'सभी सपोर्टेड बिजनेस टेबल का बैकअप और रीस्टोर।':'Backup and restore all supported business tables.'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>BusinessBackupScreen(hindi:widget.hindi))))),
+      if(busy) const Center(child:Padding(padding:EdgeInsets.all(16),child:CircularProgressIndicator())),
+      Padding(padding:const EdgeInsets.all(12),child:Text(widget.hindi?'नोट: CSV कॉपी होता है, सीधे .xlsx फाइल नहीं बनती।':'Note: CSV is copied; a native .xlsx file is not generated.',style:const TextStyle(fontSize:12,color:Colors.grey))),
+    ]),
+  );
+}
+
+class LoginActivityScreen extends StatelessWidget {
+  final bool hindi;
+  const LoginActivityScreen({super.key,required this.hindi});
+  @override Widget build(BuildContext context) {
+    final user=FirebaseAuth.instance.currentUser;
+    if(user==null)return Scaffold(appBar:AppBar(title:Text(hindi?'लॉगिन एक्टिविटी':'Login Activity')),body:Center(child:Text(hindi?'पहले लॉगिन करें।':'Please sign in first.')));
+    final stream=FirebaseFirestore.instance.collection('users').doc(user.uid).collection('login_activity').orderBy('created_at',descending:true).limit(30).snapshots();
+    return Scaffold(appBar:AppBar(title:Text(hindi?'लॉगिन एक्टिविटी':'Login Activity')),body:StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:stream,builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError)return Center(child:Padding(padding:const EdgeInsets.all(20),child:Text(hindi?'लॉगिन हिस्ट्री लोड नहीं हुई। Firestore rules और इंटरनेट जाँचें।':'Could not load sign-in history. Check Firestore rules and internet.')));
+      final docs=snap.data?.docs??[];
+      if(docs.isEmpty)return Center(child:Text(hindi?'अभी कोई लॉगिन रिकॉर्ड नहीं है।':'No sign-in records yet.'));
+      return ListView(padding:const EdgeInsets.all(12),children:docs.map((d){
+        final data=d.data(); final stamp=data['created_at']; final date=stamp is Timestamp?stamp.toDate():null;
+        return Card(child:ListTile(leading:const Icon(Icons.phone_android,color:Color(0xFF16865A)),title:Text((data['method']??'Account sign-in').toString()),subtitle:Text(date==null?'—':'${date.toLocal()}')));
+      }).toList());
+    }));
+  }
+}
+
+class TeamAccessSetupScreen extends StatefulWidget {
+  final bool hindi;
+  const TeamAccessSetupScreen({super.key,required this.hindi});
+  @override State<TeamAccessSetupScreen> createState()=>_TeamAccessSetupScreenState();
+}
+class _TeamAccessSetupScreenState extends State<TeamAccessSetupScreen> {
+  String role='Manager';
+  final permissions=<String,bool>{'View dashboard':true,'Create invoices':true,'Edit invoices':false,'Record payments':true,'Manage stock':false,'View reports':true,'Manage employees':false,'Manage settings':false};
+  @override Widget build(BuildContext context) {
+    final hi=widget.hindi;
+    final labels=<String,String>{'View dashboard':hi?'डैशबोर्ड देखना':'View dashboard','Create invoices':hi?'इनवॉइस बनाना':'Create invoices','Edit invoices':hi?'इनवॉइस बदलना':'Edit invoices','Record payments':hi?'पेमेंट दर्ज करना':'Record payments','Manage stock':hi?'स्टॉक मैनेज करना':'Manage stock','View reports':hi?'रिपोर्ट देखना':'View reports','Manage employees':hi?'कर्मचारी मैनेज करना':'Manage employees','Manage settings':hi?'सेटिंग्स बदलना':'Manage settings'};
+    return Scaffold(appBar:AppBar(title:Text(hi?'टीम रोल और परमिशन':'Team Roles & Permissions')),body:ListView(padding:const EdgeInsets.all(16),children:[
+      Text(hi?'रोल चुनें':'Choose a role',style:const TextStyle(fontWeight:FontWeight.w800)),
+      DropdownButtonFormField<String>(value:role,items:['Owner','Manager','Employee'].map((v)=>DropdownMenuItem<String>(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>role=v??'Manager')),
+      const SizedBox(height:12),
+      ...permissions.keys.map((key)=>SwitchListTile(title:Text(labels[key]!),value:permissions[key]!,onChanged:(v)=>setState(()=>permissions[key]=v))),
+      FilledButton.icon(onPressed:()async{
+        final policy=jsonEncode({'role':role,'permissions':permissions});
+        await BusinessDatabase.instance.addBusinessRecord(type:'access_policy',title:'$role permission profile',detail:policy,extra:'Local permission template',status:'Configured');
+        if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(hi?'परमिशन प्रोफाइल लोकल सेव हुई।':'Permission profile saved locally.')));
+      },icon:const Icon(Icons.save_outlined),label:Text(hi?'परमिशन प्रोफाइल सेव करें':'Save permission profile')),
+      const SizedBox(height:8),
+      Card(child:Padding(padding:const EdgeInsets.all(12),child:Text(hi?'महत्वपूर्ण: यह अभी लोकल परमिशन टेम्पलेट है। यह अलग-अलग स्टाफ लॉगिन पर वास्तविक सुरक्षा लागू नहीं करता। वास्तविक enforcement के लिए अलग Firebase user accounts और प्रकाशित Firestore security rules आवश्यक हैं।':'Important: This is currently a local permission template. It does not enforce security across separate staff logins. Real enforcement requires individual Firebase user accounts and published Firestore security rules.',style:const TextStyle(fontSize:12,color:Colors.deepOrange)))),
+    ]));
+  }
+}
+
 class BusinessSettingsHubScreen extends StatelessWidget {
   final bool hindi;
   const BusinessSettingsHubScreen({super.key, required this.hindi});
@@ -3720,6 +3817,9 @@ class BusinessSettingsHubScreen extends StatelessWidget {
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'लोकल डेटा का JSON बैकअप' : 'Local data JSON backup', Icons.backup_outlined, const Color(0xFF7C3AED), BusinessBackupScreen(hindi: hi)),
       (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'मैनुअल क्लाउड अपलोड और रीस्टोर' : 'Manual cloud upload and restore', Icons.cloud_sync_outlined, const Color(0xFF0F8294), CloudSyncScreen(hindi: hi)),
       (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting', hi ? 'जर्नल एंट्री और ट्रायल बैलेंस' : 'Journal entries and trial balance', Icons.account_balance_outlined, const Color(0xFFD18A18), AccountingJournalScreen(hindi: hi)),
+      (hi ? 'डेटा एक्सपोर्ट सेंटर' : 'Data Export Center', hi ? 'CSV, Excel-compatible CSV और JSON बैकअप' : 'CSV, Excel-compatible CSV and JSON backup', Icons.file_download_outlined, const Color(0xFF0F8294), BusinessExportCenterScreen(hindi: hi)),
+      (hi ? 'लॉगिन एक्टिविटी' : 'Login Activity', hi ? 'अकाउंट के हाल के लॉगिन' : 'Recent account sign-ins', Icons.devices_outlined, const Color(0xFF16865A), LoginActivityScreen(hindi: hi)),
+      (hi ? 'टीम रोल और परमिशन सेटअप' : 'Team Roles & Permission Setup', hi ? 'स्टाफ रोल और अनुमति प्रोफाइल' : 'Staff roles and permission profiles', Icons.admin_panel_settings_outlined, const Color(0xFF7C3AED), TeamAccessSetupScreen(hindi: hi)),
     ];
     return Scaffold(
       appBar: AppBar(title: Text(hi ? 'सभी सेटिंग्स' : 'Settings Center')),
@@ -4240,7 +4340,9 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(hindi: hi, mode: 'expense')));
                           } else if (name == (hi ? 'कर्मचारी' : 'Employees') || name == (hi ? 'सैलरी' : 'Salary')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeManagementScreen(hindi: hi)));
-                          } else if (name == (hi ? 'सेटिंग्स' : 'Settings')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessSettingsHubScreen(hindi: hi)));\n                          } else if (name == (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile')) {
+                          } else if (name == (hi ? 'सेटिंग्स' : 'Settings')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessSettingsHubScreen(hindi: hi)));
+                          } else if (name == (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessProfileScreen(hindi: hi)));
                           } else {
                             _notice('${item.$1} — ' + (hi ? 'यह सेक्शन अगले अपडेट में काम करेगा।' : 'This section will be enabled in a future update.'));
