@@ -4063,7 +4063,7 @@ class AiAdvancedInsightsScreen extends StatelessWidget {
         final pending=orders.where((r)=>_aiNum(r['received_qty'])<_aiNum(r['quantity'])&&(r['status']??'').toString().toLowerCase()!='cancelled').toList();
         pending.sort((a,b)=>(_aiParseDate(a['created_at'])??DateTime(9999)).compareTo(_aiParseDate(b['created_at'])??DateTime(9999)));
         cards.add(_InsightTile(label:hindi?'अधूरे खरीद ऑर्डर':'Incomplete purchase orders',value:pending.length.toString(),icon:Icons.assignment_late_outlined));
-        for(final r in pending.take(30)){final d=_aiParseDate(r['created_at']);final age=d==null?0:DateTime.now().difference(d).inDays;final left=(_aiNum(r['quantity'])-_aiNum(r['received_qty'])).toInt();cards.add(_AiInsightCard(title:(r['order_no']??'—').toString()+' • '+(r['supplier']??'').toString(),detail:(r['item_name']??'').toString()+' • '+(hindi?'बाकी मात्रा ':'Remaining ')+left.toString()+' • '+age.toString()+(hindi?' दिन पुराना':' days old'),icon:Icons.schedule,color:age>=7?Colors.orange.shade700:null));}
+        for(final r in pending.take(30)){final d=_aiParseDate(r['created_at']);final age=d==null?0:DateTime.now().difference(d).inDays;final left=(_aiNum(r['quantity'])-_aiNum(r['received_qty'])).toInt();cards.add(_AiInsightCard(title:(r['order_no']??'—').toString()+' • '+(r['supplier']??'').toString(),detail:(r['item_name']??'').toString()+' • '+(hindi?'बाकी मात्रा ':'Remaining ')+left.toString()+' • '+age.toString()+(hindi?' दिन पुराना':' days old'),icon:Icons.schedule,color:age>=7?Colors.orange.shade700:const Color(0xFF2563A6)));}
       }else if(kind=='attendance'){
         final groups=<String,List<Map<String,Object?>>>{};for(final r in attendance){final n=(r['employee_name']??'').toString();(groups[n]??=[]).add(r);}
         final rows=groups.entries.toList()..sort((a,b)=>a.key.compareTo(b.key));
@@ -4092,7 +4092,7 @@ class AiAdvancedInsightsScreen extends StatelessWidget {
         cards.insert(0,_InsightTile(label:hindi?'ग्राहक कलेक्शन सार':'Customer collection overview',value:groups.length.toString(),icon:Icons.people_outline));
       }else if(kind=='supplierSettlement'){
         final bought=<String,double>{},paid=<String,double>{};for(final r in purchases){final n=(r['supplier']??'').toString().trim();if(n.isNotEmpty)bought[n]=(bought[n]??0)+_aiNum(r['amount']);}for(final r in supplierPays){final n=(r['supplier']??'').toString().trim();if(n.isNotEmpty)paid[n]=(paid[n]??0)+_aiNum(r['amount']);}
-        final names=<String>{...bought.keys,...paid.keys}.toList()..sort();for(final n in names){final gap=(bought[n]??0)-(paid[n]??0);cards.add(_AiInsightCard(title:n,detail:(hindi?'खरीद ':'Purchases ')+_aiMoney(bought[n]??0)+' • '+(hindi?'भुगतान ':'Paid ')+_aiMoney(paid[n]??0)+' • '+(hindi?'अंतर ':'Difference ')+_aiMoney(gap),icon:Icons.local_shipping_outlined,color:gap>0?Colors.orange:null));}
+        final names=<String>{...bought.keys,...paid.keys}.toList()..sort();for(final n in names){final gap=(bought[n]??0)-(paid[n]??0);cards.add(_AiInsightCard(title:n,detail:(hindi?'खरीद ':'Purchases ')+_aiMoney(bought[n]??0)+' • '+(hindi?'भुगतान ':'Paid ')+_aiMoney(paid[n]??0)+' • '+(hindi?'अंतर ':'Difference ')+_aiMoney(gap),icon:Icons.local_shipping_outlined,color:gap>0?Colors.orange.shade700:const Color(0xFF2563A6)));}
         cards.insert(0,_InsightTile(label:hindi?'जाँचे गए सप्लायर':'Suppliers reviewed',value:names.length.toString(),icon:Icons.business_outlined));
       }else if(kind=='orderFulfilment'){
         final complete=orders.where((r)=>_aiNum(r['received_qty'])>=_aiNum(r['quantity'])&&_aiNum(r['quantity'])>0).length;final pending=orders.length-complete;
@@ -4115,10 +4115,6 @@ class AiAdvancedInsightsScreen extends StatelessWidget {
         cards.add(_InsightTile(label:hindi?'तारीख जाँच वाले इनवॉइस':'Invoices with missing/invalid date',value:missingDate.toString(),icon:Icons.event_busy_outlined));
         cards.add(_InsightTile(label:hindi?'सप्लायर नाम नहीं वाली खरीद':'Purchases missing supplier name',value:missingSupplier.toString(),icon:Icons.local_shipping_outlined));
         cards.add(_AiInsightCard(title:hindi?'रिकॉर्ड सुधार सुझाव':'Record cleanup suggestion',detail:hindi?'इन रिकॉर्ड को खोलकर मूल दस्तावेज़ से जानकारी की पुष्टि करें।':'Open these records and verify details against source documents.',icon:Icons.fact_check_outlined));
-      }
-        cards.add(_InsightTile(label:hindi?'कुल Debit':'Total debits',value:_aiMoney(debit),icon:Icons.call_made));
-        cards.add(_InsightTile(label:hindi?'कुल Credit':'Total credits',value:_aiMoney(credit),icon:Icons.call_received));
-        final diff=(debit-credit).abs();cards.add(_AiInsightCard(title:diff<0.01?(hindi?'जर्नल कुल मिलान':'Journal totals match'):(hindi?'अंतर की समीक्षा करें':'Review the difference'),detail:(hindi?'Debit और Credit का अंतर: ':'Debit-credit difference: ')+_aiMoney(diff)+(hindi?'। यह केवल कुल जाँच है; ट्रायल बैलेंस के सभी नियमों की पुष्टि नहीं।':'. This is a totals check, not a full accounting audit.'),icon:diff<0.01?Icons.check_circle_outline:Icons.warning_amber_rounded,color:diff<0.01?Colors.green:Colors.orange));
       }
       if(cards.isEmpty)cards.add(_AiInsightCard(title:hindi?'अभी डेटा उपलब्ध नहीं':'No data available',detail:hindi?'संबंधित रिकॉर्ड जोड़ने पर विश्लेषण दिखेगा।':'Add relevant records to see this analysis.',icon:Icons.info_outline));
       cards.add(Padding(padding:const EdgeInsets.all(10),child:Text(hindi?'यह सेव रिकॉर्ड पर आधारित नियम-आधारित संकेत हैं; निर्णय से पहले मूल रिकॉर्ड जाँचें।':'These are rule-based signals from saved records; verify source records before making decisions.',style:const TextStyle(fontSize:11,color:Colors.grey))));
