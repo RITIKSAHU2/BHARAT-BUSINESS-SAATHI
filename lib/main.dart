@@ -3244,6 +3244,119 @@ class SmartFraudErrorDetectionScreen extends StatelessWidget {
 }
 
 
+
+DateTime? _aiParseDate(Object? value) => DateTime.tryParse((value ?? '').toString());
+double _aiNum(Object? value) => value is num ? value.toDouble() : double.tryParse((value ?? '').toString()) ?? 0;
+String _aiMoney(double value) => '₹' + value.toStringAsFixed(0);
+
+class _AiInsightCard extends StatelessWidget {
+  final String title, detail;
+  final IconData icon;
+  final Color color;
+  const _AiInsightCard({required this.title, required this.detail, required this.icon, this.color = const Color(0xFF2563A6)});
+  @override
+  Widget build(BuildContext context) => Card(child: ListTile(
+    leading: CircleAvatar(backgroundColor: color.withOpacity(.10), child: Icon(icon, color: color)),
+    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+    subtitle: Padding(padding: const EdgeInsets.only(top: 5), child: Text(detail)),
+    isThreeLine: true,
+  ));
+}
+
+class AiSalesForecastScreen extends StatelessWidget {
+  final bool hindi;
+  const AiSalesForecastScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(hindi ? 'AI बिक्री अनुमान' : 'AI Sales Forecast')),
+    body: FutureBuilder<List<Map<String,Object?>>>(future: BusinessDatabase.instance.getInvoices(), builder: (context,snap) {
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'बिक्री डेटा लोड नहीं हुआ।':'Could not load invoice data.'));
+      final now=DateTime.now(); final start=now.subtract(const Duration(days:30));
+      final recent=snap.data!.where((r){final d=_aiParseDate(r['created_at']);return d!=null&&!d.isBefore(start)&&!d.isAfter(now);}).toList();
+      final total=recent.fold<double>(0,(s,r)=>s+_aiNum(r['amount']));
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        _InsightTile(label:hindi?'पिछले 30 दिन की बिलिंग':'Billing in last 30 days',value:_aiMoney(total),icon:Icons.receipt_long_outlined),
+        _InsightTile(label:hindi?'अगले 7 दिन का रन-रेट अनुमान':'Next 7-day run-rate estimate',value:_aiMoney(total/30*7),icon:Icons.trending_up),
+        _AiInsightCard(title:hindi?'अनुमान कैसे निकला':'How it is calculated',detail:hindi?'पिछले 30 दिनों की इनवॉइस राशि ÷ 30 × 7। यह साधारण रन-रेट अनुमान है, पक्का वादा नहीं।':'Last 30 days invoice total ÷ 30 × 7. This is a simple run-rate estimate, not a guarantee.',icon:Icons.calculate_outlined),
+        if(recent.isEmpty)_AiInsightCard(title:hindi?'अभी पर्याप्त डेटा नहीं':'Not enough data yet',detail:hindi?'उपयोगी अनुमान के लिए पिछले 30 दिनों में इनवॉइस रिकॉर्ड करें।':'Record invoices over the last 30 days to produce an estimate.',icon:Icons.info_outline,color:Colors.orange),
+      ]);
+    }),
+  );
+}
+
+class AiCustomerWinbackScreen extends StatelessWidget {
+  final bool hindi;
+  const AiCustomerWinbackScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(hindi?'AI ग्राहक वापसी संकेत':'AI Customer Win-back Signals')),
+    body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getInvoices(),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'ग्राहक डेटा लोड नहीं हुआ।':'Could not load customer data.'));
+      final grouped=<String,List<DateTime>>{};
+      for(final r in snap.data!){final name=(r['customer']??'').toString().trim();final date=_aiParseDate(r['created_at']);if(name.isNotEmpty&&date!=null)(grouped[name]??=<DateTime>[]).add(date);}
+      final cutoff=DateTime.now().subtract(const Duration(days:30));
+      final inactive=grouped.entries.where((e)=>e.value.length>=2&&e.value.reduce((a,b)=>a.isAfter(b)?a:b).isBefore(cutoff)).toList();
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        _InsightTile(label:hindi?'फिर संपर्क करने योग्य ग्राहक':'Customers to consider contacting',value:inactive.length.toString(),icon:Icons.person_search_outlined),
+        _AiInsightCard(title:hindi?'पहचान का नियम':'Signal rule',detail:hindi?'कम-से-कम 2 इनवॉइस और आखिरी इनवॉइस 30 दिन से पुराना। यह केवल फॉलो-अप संकेत है।':'At least 2 invoices and latest invoice older than 30 days. This is a follow-up signal only.',icon:Icons.rule_outlined),
+        if(inactive.isEmpty)_AiInsightCard(title:hindi?'कोई ग्राहक सूची में नहीं':'No customers matched',detail:hindi?'दर्ज डेटा में अभी कोई ग्राहक इस नियम से मेल नहीं खाता।':'No saved customer currently matches this rule.',icon:Icons.check_circle_outline,color:Colors.green),
+        ...inactive.map((e){final last=e.value.reduce((a,b)=>a.isAfter(b)?a:b);final days=DateTime.now().difference(last).inDays;return _AiInsightCard(title:e.key,detail:e.value.length.toString()+(hindi?' इनवॉइस • आखिरी बिल ':' invoices • last invoice ')+days.toString()+(hindi?' दिन पहले':' days ago'),icon:Icons.person_outline);}),
+      ]);
+    }),
+  );
+}
+
+class AiExpenseSpikeScreen extends StatelessWidget {
+  final bool hindi;
+  const AiExpenseSpikeScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(hindi?'AI खर्च असामान्यता संकेत':'AI Expense Spike Signals')),
+    body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getExpenses(),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'खर्च डेटा लोड नहीं हुआ।':'Could not load expense data.'));
+      final rows=snap.data!;final groups=<String,List<double>>{};
+      for(final r in rows){final c=(r['category']??'').toString().trim();(groups[c]??=<double>[]).add(_aiNum(r['amount']));}
+      final flagged=<String>[];
+      for(final r in rows){final c=(r['category']??'').toString().trim();final values=groups[c]??[];final amount=_aiNum(r['amount']);final others=values.where((v)=>v!=amount).toList();if(others.length<3)continue;final avg=others.fold<double>(0,(s,v)=>s+v)/others.length;if(avg>0&&amount>avg*2)flagged.add((r['title']??(hindi?'खर्च':'Expense')).toString()+' • '+c+' • '+_aiMoney(amount));}
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        _InsightTile(label:hindi?'जाँचे गए खर्च रिकॉर्ड':'Expense records checked',value:rows.length.toString(),icon:Icons.fact_check_outlined),
+        _InsightTile(label:hindi?'ज्यादा राशि वाले संकेत':'High-amount signals',value:flagged.length.toString(),icon:Icons.warning_amber_rounded),
+        _AiInsightCard(title:hindi?'जाँच का नियम':'Detection rule',detail:hindi?'एक कैटेगरी के कम-से-कम 3 दूसरे रिकॉर्ड के औसत से 2 गुना अधिक खर्च दिखाया जाता है।':'Flags an expense over 2× the average of at least 3 other records in its category.',icon:Icons.info_outline),
+        if(flagged.isEmpty)_AiInsightCard(title:hindi?'कोई संकेत नहीं मिला':'No spikes detected',detail:hindi?'इस नियम से कोई खर्च नहीं मिला। हर खर्च फिर भी मैन्युअली जाँचें।':'No expense matched this rule. Still review records manually.',icon:Icons.check_circle_outline,color:Colors.green),
+        ...flagged.map((e)=>_AiInsightCard(title:e,detail:hindi?'रसीद और खर्च रिकॉर्ड मैन्युअली जाँचें।':'Review the receipt and expense record manually.',icon:Icons.warning_amber_rounded,color:Colors.orange)),
+      ]);
+    }),
+  );
+}
+
+class AiStockReorderScreen extends StatelessWidget {
+  final bool hindi;
+  const AiStockReorderScreen({super.key, required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(hindi?'AI स्टॉक रीऑर्डर सलाह':'AI Stock Reorder Advisor')),
+    body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getProducts(),BusinessDatabase.instance.getStockMovements()]),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'स्टॉक डेटा लोड नहीं हुआ।':'Could not load stock data.'));
+      final products=snap.data![0] as List<Map<String,Object?>>;final moves=snap.data![1] as List<Map<String,Object?>>;final cutoff=DateTime.now().subtract(const Duration(days:30));
+      final outflow=<String,int>{};
+      for(final r in moves){final d=_aiParseDate(r['created_at']);final q=(r['change_qty'] as num?)?.toInt()??0;final name=(r['product_name']??'').toString();if(d!=null&&!d.isBefore(cutoff)&&q<0)outflow[name]=(outflow[name]??0)+q.abs();}
+      final suggestions=<Map<String,Object?>>[];
+      for(final p in products){final name=(p['name']??'').toString();final qty=(p['quantity'] as num?)?.toInt()??0;final used=outflow[name]??0;if(used<=0)continue;final days=qty/(used/30);if(days<=7)suggestions.add({'name':name,'qty':qty,'days':days});}
+      suggestions.sort((a,b)=>(a['days'] as double).compareTo(b['days'] as double));
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        _InsightTile(label:hindi?'रीऑर्डर जाँच के संकेत':'Reorder review signals',value:suggestions.length.toString(),icon:Icons.inventory_2_outlined),
+        _AiInsightCard(title:hindi?'गणना का आधार':'Calculation basis',detail:hindi?'पिछले 30 दिनों के दर्ज नेगेटिव स्टॉक मूवमेंट से दैनिक निकासी निकाली गई है। 7 दिन से कम अनुमानित कवरेज पर समीक्षा संकेत दिखता है।':'Uses recorded negative stock movements over 30 days. Products with estimated coverage under 7 days are flagged for review.',icon:Icons.calculate_outlined),
+        if(suggestions.isEmpty)_AiInsightCard(title:hindi?'अभी रीऑर्डर संकेत नहीं':'No reorder signals yet',detail:hindi?'पर्याप्त स्टॉक मूवमेंट डेटा नहीं है या कोई उत्पाद 7 दिन से कम कवरेज पर नहीं है।':'Not enough stock movement data, or no product is below 7 days coverage.',icon:Icons.check_circle_outline,color:Colors.green),
+        ...suggestions.map((e)=>_AiInsightCard(title:e['name'].toString(),detail:(hindi?'मौजूदा स्टॉक: ':'Current stock: ')+e['qty'].toString()+(hindi?' • कवरेज: ':' • coverage: ')+(e['days'] as double).toStringAsFixed(1)+(hindi?' दिन':' days'),icon:Icons.shopping_cart_outlined,color:Colors.orange)),
+      ]);
+    }),
+  );
+}
+
 class CompetitorMarketInsightsScreen extends StatefulWidget {
   final bool hindi;
   const CompetitorMarketInsightsScreen({super.key, required this.hindi});
@@ -3613,7 +3726,11 @@ void _showMore(bool hi) {
       (hi ? 'ग्राहक बकाया इनसाइट्स' : 'Customer Balance Insights', hi ? 'ग्राहक के अनुसार कुल बकाया' : 'Outstanding balance by customer', Icons.account_balance_wallet_outlined, const Color(0xFFD18A18)),
       (hi ? 'स्मार्ट एरर डिटेक्शन' : 'Smart Fraud & Error Detection', hi ? 'रिकॉर्ड की संभावित गड़बड़ियां' : 'Flag suspicious data inconsistencies', Icons.security_outlined, const Color(0xFFD97706)),
       (hi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights', hi ? 'मार्केट कीमतें दर्ज करें और तुलना करें' : 'Record market prices and compare with your products', Icons.store_mall_directory_outlined, const Color(0xFF0F8294)),
-            (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'बिजनेस डेटा का क्लाउड बैकअप और रीस्टोर' : 'Back up and restore business data in the cloud', Icons.cloud_sync_outlined, const Color(0xFF2563A6)),
+            (hi ? 'AI बिक्री अनुमान' : 'AI Sales Forecast', hi ? 'पिछले रिकॉर्ड से बिक्री रन-रेट अनुमान' : 'Estimate sales run-rate from saved invoices', Icons.trending_up_rounded, const Color(0xFF2563A6)),
+      (hi ? 'AI ग्राहक वापसी संकेत' : 'AI Customer Win-back', hi ? 'पुराने ग्राहकों के फॉलो-अप संकेत' : 'Follow-up signals for past customers', Icons.person_search_outlined, const Color(0xFF16865A)),
+      (hi ? 'AI खर्च असामान्यता' : 'AI Expense Spike Signals', hi ? 'कैटेगरी औसत से अधिक खर्च' : 'Expenses high vs category history', Icons.warning_amber_rounded, const Color(0xFFD97706)),
+      (hi ? 'AI स्टॉक रीऑर्डर सलाह' : 'AI Stock Reorder Advisor', hi ? 'स्टॉक मूवमेंट के आधार पर समीक्षा' : 'Review stock using recorded outflow', Icons.inventory_2_outlined, const Color(0xFF0F8294)),
+      (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'बिजनेस डेटा का क्लाउड बैकअप और रीस्टोर' : 'Back up and restore business data in the cloud', Icons.cloud_sync_outlined, const Color(0xFF2563A6)),
 (hi ? 'मेरे बिजनेस' : 'My Businesses', hi ? 'अलग-अलग कारोबार मैनेज करें' : 'Manage separate businesses', Icons.store_mall_directory_outlined, const Color(0xFF1769C2)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
@@ -3726,6 +3843,14 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SmartFraudErrorDetectionScreen(hindi: hi)));
                           } else if (name == (hi ? 'प्रतिस्पर्धी और मार्केट इनसाइट्स' : 'Competitor & Market Insights')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompetitorMarketInsightsScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI बिक्री अनुमान' : 'AI Sales Forecast')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiSalesForecastScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI ग्राहक वापसी संकेत' : 'AI Customer Win-back')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiCustomerWinbackScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI खर्च असामान्यता' : 'AI Expense Spike Signals')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiExpenseSpikeScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI स्टॉक रीऑर्डर सलाह' : 'AI Stock Reorder Advisor')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiStockReorderScreen(hindi: hi)));
                           } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CloudSyncScreen(hindi: hi)));
                           } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
