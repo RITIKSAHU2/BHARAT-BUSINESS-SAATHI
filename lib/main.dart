@@ -1004,6 +1004,14 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  Future<void> _recordLoginActivity(String method) async {
+    final user=FirebaseAuth.instance.currentUser;
+    if(user==null)return;
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).collection('login_activity').add({'method':method,'created_at':FieldValue.serverTimestamp(),'platform':'Android app'});
+    } catch (_) {}
+  }
+
   Future<void> _emailAction() async {
     final email = input.text.trim();
     if (email.isEmpty || password.text.length < 6) {
@@ -1015,6 +1023,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final credential = createAccount
           ? await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email, password: password.text)
           : await FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: password.text);
+      await _recordLoginActivity(createAccount ? 'Email account created' : 'Email sign-in');
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)));
     } on FirebaseAuthException catch (e) {
@@ -1043,6 +1052,7 @@ class _LoginScreenState extends State<LoginScreen> {
       verificationCompleted: (credential) async {
         try {
           await FirebaseAuth.instance.signInWithCredential(credential);
+          await _recordLoginActivity('Phone sign-in');
           if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)));
         } catch (e) {
           if (mounted) setState(() => errorText = e.toString());
@@ -1070,6 +1080,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final credential = PhoneAuthProvider.credential(verificationId: verificationId!, smsCode: otp.text.trim());
       await FirebaseAuth.instance.signInWithCredential(credential);
+      await _recordLoginActivity('Phone OTP sign-in');
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => DashboardScreen(hindi: widget.hindi)));
     } on FirebaseAuthException catch (e) {
@@ -3013,6 +3024,29 @@ class _BusinessReportsScreenState extends State<BusinessReportsScreen> {
 }
 
 
+
+class AiExpenseReviewScreen extends StatelessWidget {
+  final bool hindi;
+  const AiExpenseReviewScreen({super.key,required this.hindi});
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(hindi?'AI खर्च समीक्षा':'AI Expense Review')),
+    body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getExpenses(),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'खर्च डेटा नहीं मिला।':'Expense data unavailable.'));
+      final totals=<String,double>{};
+      for(final row in snap.data!){final cat=(row['category']??'Other').toString();final amount=row['amount'] is num?(row['amount'] as num).toDouble():0.0;totals[cat]=(totals[cat]??0)+amount;}
+      final sorted=totals.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+      final total=sorted.fold<double>(0,(v,e)=>v+e.value);
+      return ListView(padding:const EdgeInsets.all(16),children:[
+        _InsightTile(label:hindi?'कुल दर्ज खर्च':'Total recorded expenses',value:_aiMoney(total),icon:Icons.money_off_csred_outlined),
+        _AiInsightCard(title:hindi?'सबसे बड़ा खर्च वर्ग':'Largest expense category',detail:sorted.isEmpty?(hindi?'अभी खर्च रिकॉर्ड नहीं हैं।':'No expense records yet.'): '${sorted.first.key} • ${_aiMoney(sorted.first.value)}',icon:Icons.insights_outlined),
+        ...sorted.map((e)=>Card(child:ListTile(title:Text(e.key),subtitle:Text(total<=0?'0%':'${(e.value/total*100).toStringAsFixed(1)}% of recorded expenses'),trailing:Text(_aiMoney(e.value),style:const TextStyle(fontWeight:FontWeight.w800))))),
+        Padding(padding:const EdgeInsets.all(10),child:Text(hindi?'यह रिकॉर्ड का सार है, अपने-आप खर्च घटाने की सलाह या टैक्स निर्णय नहीं।':'This summarizes saved records; it is not an automatic cost-cutting or tax recommendation.',style:const TextStyle(fontSize:12,color:Colors.grey))),
+      ]);
+    }),
+  );
+}
+
 class BusinessAssistantScreen extends StatelessWidget {
   final bool hindi;
   const BusinessAssistantScreen({super.key, required this.hindi});
@@ -4156,6 +4190,7 @@ void _showMore(bool hi) {
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
       (hi ? 'सप्लायर लेजर' : 'Supplier Ledger', hi ? 'सप्लायर की खरीद का हिसाब' : 'Supplier purchase account', Icons.receipt_long_outlined, const Color(0xFFD18A18)),
       (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant', hi ? 'रिकॉर्ड पर आधारित सुझाव' : 'Insights from saved records', Icons.auto_awesome, const Color(0xFF7C3AED)),
+      (hi ? 'AI खर्च समीक्षा' : 'AI Expense Review', hi ? 'खर्च की कैटेगरी का विश्लेषण' : 'Analyze expense categories', Icons.query_stats_outlined, const Color(0xFFD18A18)),
       (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center', hi ? 'बिजनेस चलाने की उपयोगी जानकारी' : 'Practical business learning', Icons.school_outlined, const Color(0xFF0F8294)),
       (hi ? 'खरीदारी' : 'Purchases', hi ? 'खरीद रिकॉर्ड और ऑर्डर' : 'Purchase records and orders', Icons.shopping_bag_outlined, const Color(0xFF1769C2)),
       (hi ? 'खरीद ऑर्डर' : 'Purchase Orders', hi ? 'सप्लायर को ऑर्डर और प्राप्ति ट्रैक करें' : 'Create supplier orders and track receipts', Icons.assignment_outlined, const Color(0xFF2563A6)),
@@ -4320,6 +4355,8 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerLedgerScreen(hindi: hi)));
                           } else if (name == (hi ? 'सप्लायर लेजर' : 'Supplier Ledger')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SupplierLedgerScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI खर्च समीक्षा' : 'AI Expense Review')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiExpenseReviewScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
@@ -4342,6 +4379,12 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeManagementScreen(hindi: hi)));
                           } else if (name == (hi ? 'सेटिंग्स' : 'Settings')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessSettingsHubScreen(hindi: hi)));
+                          } else if (name == (hi ? 'डेटा एक्सपोर्ट सेंटर' : 'Data Export Center')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessExportCenterScreen(hindi: hi)));
+                          } else if (name == (hi ? 'लॉगिन एक्टिविटी' : 'Login Activity')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => LoginActivityScreen(hindi: hi)));
+                          } else if (name == (hi ? 'टीम रोल और परमिशन सेटअप' : 'Team Roles & Permission Setup')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => TeamAccessSetupScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessProfileScreen(hindi: hi)));
                           } else {
