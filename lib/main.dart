@@ -4083,7 +4083,6 @@ class _GstSummaryScreenState extends State<GstSummaryScreen> {
           const SizedBox(height:8),
           Text(widget.hindi?'GST दर के अनुसार':'Tax by recorded rate',style:Theme.of(context).textTheme.titleMedium),
           if(rates.isEmpty) Padding(padding:const EdgeInsets.all(16),child:Text(widget.hindi?'इस अवधि में टैक्स रिकॉर्ड नहीं है।':'No tax records for this period.')),
-          ...rates.entries.toList()..sort((a,b)=>a.key.compareTo(b.key)),
           ...rates.entries.map((e)=>Card(child:ListTile(title:Text('${e.key.toStringAsFixed(2)}%'),subtitle:Text(widget.hindi?'दर्ज टैक्स राशि':'Recorded tax amount'),trailing:Text('₹${e.value.toStringAsFixed(2)}')))),
           const SizedBox(height:8),
           Text(widget.hindi?'इनवॉइस विवरण':'Invoice details',style:Theme.of(context).textTheme.titleMedium),
