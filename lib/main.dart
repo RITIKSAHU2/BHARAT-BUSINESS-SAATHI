@@ -3706,6 +3706,50 @@ class _CompetitorMarketInsightsScreenState extends State<CompetitorMarketInsight
   );
 }
 
+
+class BusinessSettingsHubScreen extends StatelessWidget {
+  final bool hindi;
+  const BusinessSettingsHubScreen({super.key, required this.hindi});
+
+  @override
+  Widget build(BuildContext context) {
+    final hi = hindi;
+    final entries = <(String,String,IconData,Color,Widget)>[
+      (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile', hi ? 'नाम, पता, संपर्क और GSTIN' : 'Name, address, contact and GSTIN', Icons.storefront_outlined, const Color(0xFF2563A6), BusinessProfileScreen(hindi: hi)),
+      (hi ? 'मेरे बिजनेस' : 'My Businesses', hi ? 'अलग-अलग कारोबार और उनका डेटा' : 'Separate businesses and their data', Icons.store_mall_directory_outlined, const Color(0xFF16865A), BusinessManagerScreen(hindi: hi)),
+      (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'लोकल डेटा का JSON बैकअप' : 'Local data JSON backup', Icons.backup_outlined, const Color(0xFF7C3AED), BusinessBackupScreen(hindi: hi)),
+      (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'मैनुअल क्लाउड अपलोड और रीस्टोर' : 'Manual cloud upload and restore', Icons.cloud_sync_outlined, const Color(0xFF0F8294), CloudSyncScreen(hindi: hi)),
+      (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting', hi ? 'जर्नल एंट्री और ट्रायल बैलेंस' : 'Journal entries and trial balance', Icons.account_balance_outlined, const Color(0xFFD18A18), AccountingJournalScreen(hindi: hi)),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text(hi ? 'सभी सेटिंग्स' : 'Settings Center')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.tune_rounded, size: 34, color: Color(0xFF2563A6)),
+          const SizedBox(height: 8),
+          Text(hi ? 'बिजनेस और डेटा कंट्रोल' : 'Business & data controls', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 4),
+          Text(hi ? 'प्रोफाइल, बिजनेस, बैकअप और अकाउंटिंग के विकल्प एक जगह।' : 'Profile, businesses, backup and accounting options in one place.', style: const TextStyle(color: Colors.grey)),
+        ]))),
+        const SizedBox(height: 8),
+        ...entries.map((e) => Card(child: ListTile(
+          leading: CircleAvatar(backgroundColor: e.$4.withOpacity(.10), child: Icon(e.$3, color: e.$4)),
+          title: Text(e.$1, style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text(e.$2),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => e.$5)),
+        ))),
+        const SizedBox(height: 8),
+        Card(child: ListTile(
+          leading: const Icon(Icons.info_outline, color: Colors.blueGrey),
+          title: Text(hi ? 'टीम एक्सेस और मल्टी-डिवाइस लॉगिन' : 'Team access & multi-device login'),
+          subtitle: Text(hi ? 'Owner, Manager और Employee permissions अगली सुरक्षित सेटअप प्रक्रिया में जोड़ी जाएँगी।' : 'Owner, Manager and Employee permissions need a secure access setup before activation.'),
+        )),
+      ]),
+    );
+  }
+}
+
 class _DashboardScreenState extends State<DashboardScreen> {
   int tab = 0;
   final Color blue = const Color(0xFF1769C2);
@@ -4196,7 +4240,7 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(hindi: hi, mode: 'expense')));
                           } else if (name == (hi ? 'कर्मचारी' : 'Employees') || name == (hi ? 'सैलरी' : 'Salary')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeManagementScreen(hindi: hi)));
-                          } else if (name == (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile')) {
+                          } else if (name == (hi ? 'सेटिंग्स' : 'Settings')) {\n                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessSettingsHubScreen(hindi: hi)));\n                          } else if (name == (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessProfileScreen(hindi: hi)));
                           } else {
                             _notice('${item.$1} — ' + (hi ? 'यह सेक्शन अगले अपडेट में काम करेगा।' : 'This section will be enabled in a future update.'));
