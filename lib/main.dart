@@ -3725,6 +3725,8 @@ class _BusinessRecordsScreenState extends State<BusinessRecordsScreen> {
   final title=TextEditingController(),detail=TextEditingController(),extra=TextEditingController();
   final searchController=TextEditingController();
   String searchText='';
+  String statusFilter='All';
+  String dateFilter='All';
   bool saving=false;
   String get kind=>widget.type;
   String get heading=>{'task':widget.hindi?'बिजनेस टास्क मैनेजर':'Business Task Manager','appointment':widget.hindi?'सर्विस और अपॉइंटमेंट':'Service & Appointment Manager','document':widget.hindi?'बिजनेस डॉक्यूमेंट वॉल्ट':'Business Document Vault','warranty':widget.hindi?'वारंटी और आफ्टर-सेल्स':'Warranty & After-Sales','order':widget.hindi?'ऑनलाइन ऑर्डर मैनेजर':'Online Order Manager','delivery':widget.hindi?'डिलीवरी ट्रैकर':'Delivery Tracker','return':widget.hindi?'रिटर्न और रिफंड मैनेजर':'Returns & Refunds Manager','staffrole':widget.hindi?'स्टाफ रोल मैनेजर':'Staff Role Manager','complaint':widget.hindi?'ग्राहक शिकायत मैनेजर':'Customer Complaint Manager','campaign':widget.hindi?'मार्केटिंग कैंपेन ट्रैकर':'Marketing Campaign Tracker','goal':widget.hindi?'बिजनेस लक्ष्य और टारगेट':'Business Goals & Targets','asset':widget.hindi?'बिजनेस एसेट रजिस्टर':'Business Asset Register','contract':widget.hindi?'वेंडर कॉन्ट्रैक्ट ट्रैकर':'Vendor Contract Tracker','recurring':widget.hindi?'रेकरिंग पेमेंट ट्रैकर':'Recurring Payment Tracker','purchaseorder':widget.hindi?'परचेज ऑर्डर मैनेजर':'Purchase Order Manager','supplierquote':widget.hindi?'सप्लायर कोटेशन ट्रैकर':'Supplier Quotation Tracker','lead':widget.hindi?'सेल्स लीड और CRM':'Sales Leads & CRM','stocktransfer':widget.hindi?'स्टॉक ट्रांसफर लॉग':'Stock Transfer Log','feedback':widget.hindi?'ग्राहक फीडबैक और रिव्यू':'Customer Feedback & Reviews','supplierissue':widget.hindi?'सप्लायर इश्यू ट्रैकर':'Supplier Issue Tracker','shift':widget.hindi?'स्टाफ शिफ्ट प्लानर':'Staff Shift Planner','checklist':widget.hindi?'बिजनेस चेकलिस्ट':'Business Checklist'}[kind]??'Business Records';
@@ -3745,7 +3747,21 @@ class _BusinessRecordsScreenState extends State<BusinessRecordsScreen> {
     if(s.hasError||!s.hasData)return Center(child:Text(widget.hindi?'रिकॉर्ड लोड नहीं हुए':'Could not load records'));
     final allRows=s.data!;
     final q=searchText.trim().toLowerCase();
-    final rows=allRows.where((r)=>q.isEmpty||['title','detail','extra','status'].any((k)=>(r[k]??'').toString().toLowerCase().contains(q))).toList();
+    final now=DateTime.now();
+    final rows=allRows.where((r){
+      final matchesSearch=q.isEmpty||['title','detail','extra','status'].any((k)=>(r[k]??'').toString().toLowerCase().contains(q));
+      final recordStatus=(r['status']??'').toString();
+      final matchesStatus=statusFilter=='All'||recordStatus==statusFilter;
+      final created=DateTime.tryParse((r['created_at']??'').toString());
+      var matchesDate=true;
+      if(dateFilter!='All'){
+        if(created==null){matchesDate=false;}
+        else if(dateFilter=='Today'){matchesDate=created.year==now.year&&created.month==now.month&&created.day==now.day;}
+        else if(dateFilter=='7 days'){matchesDate=!created.isBefore(now.subtract(const Duration(days:7)));}
+        else if(dateFilter=='30 days'){matchesDate=!created.isBefore(now.subtract(const Duration(days:30)));}
+      }
+      return matchesSearch&&matchesStatus&&matchesDate;
+    }).toList();
     return ListView(padding:const EdgeInsets.all(14),children:[
       Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(widget.hindi?'नया रिकॉर्ड जोड़ें':'Add new record',style:Theme.of(context).textTheme.titleMedium),
@@ -3757,6 +3773,12 @@ class _BusinessRecordsScreenState extends State<BusinessRecordsScreen> {
       ]))),
       const SizedBox(height:12),
       TextField(controller:searchController,decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:widget.hindi?'रिकॉर्ड खोजें':'Search records',hintText:widget.hindi?'नाम, विवरण या स्थिति':'Name, details or status',border:const OutlineInputBorder(),suffixIcon:searchText.isEmpty?null:IconButton(icon:const Icon(Icons.clear),onPressed:(){searchController.clear();setState(()=>searchText='');})),onChanged:(v)=>setState(()=>searchText=v)),
+      const SizedBox(height:10),
+      Row(children:[
+        Expanded(child:DropdownButtonFormField<String>(value:statusFilter,decoration:InputDecoration(labelText:widget.hindi?'स्थिति':'Status',border:const OutlineInputBorder()),items:[DropdownMenuItem(value:'All',child:Text(widget.hindi?'सभी स्थितियाँ':'All statuses')),...statuses.map((v)=>DropdownMenuItem(value:v,child:Text(v)))],onChanged:(v)=>setState(()=>statusFilter=v??'All'))),
+        const SizedBox(width:8),
+        Expanded(child:DropdownButtonFormField<String>(value:dateFilter,decoration:InputDecoration(labelText:widget.hindi?'तारीख':'Date',border:const OutlineInputBorder()),items:[DropdownMenuItem(value:'All',child:Text(widget.hindi?'सभी तारीखें':'All dates')),DropdownMenuItem(value:'Today',child:Text(widget.hindi?'आज':'Today')),const DropdownMenuItem(value:'7 days',child:Text('Last 7 days')),const DropdownMenuItem(value:'30 days',child:Text('Last 30 days'))],onChanged:(v)=>setState(()=>dateFilter=v??'All'))),
+      ]),
       const SizedBox(height:10),
       _InsightTile(label:widget.hindi?'दिखाए गए रिकॉर्ड':'Records shown',value:'${rows.length} / ${allRows.length}',icon:Icons.folder_open_outlined),
       if(rows.isEmpty)Padding(padding:const EdgeInsets.all(18),child:Text(allRows.isEmpty?(widget.hindi?'अभी कोई रिकॉर्ड नहीं है।':'No records yet.'):(widget.hindi?'इस खोज से कोई रिकॉर्ड नहीं मिला।':'No records match this search.'))),
