@@ -163,6 +163,7 @@ class BusinessDatabase {
   Future<List<Map<String,Object?>>> getBusinessRecords(String type) => _database!.query('business_records', where:'record_type = ?', whereArgs:[type], orderBy:'created_at DESC');
   Future<int> addBusinessRecord({required String type,required String title,String detail='',String extra='',required String status}) => _database!.insert('business_records',{'record_type':type,'title':title.trim(),'detail':detail.trim(),'extra':extra.trim(),'status':status,'created_at':DateTime.now().toIso8601String()});
   Future<int> updateBusinessRecordStatus(int id,String status) => _database!.update('business_records',{'status':status},where:'id = ?',whereArgs:[id]);
+  Future<int> updateBusinessRecord(int id,{required String title,String detail='',String extra=''}) => _database!.update('business_records',{'title':title.trim(),'detail':detail.trim(),'extra':extra.trim()},where:'id = ?',whereArgs:[id]);
   Future<int> deleteBusinessRecord(int id) => _database!.delete('business_records',where:'id = ?',whereArgs:[id]);
 
   Future<List<Map<String, Object?>>> getManagedBusinesses() async =>
@@ -3757,7 +3758,41 @@ class _BusinessRecordsScreenState extends State<BusinessRecordsScreen> {
         title:Text((r['title']??'').toString()),
         subtitle:Text(['${r['detail']??''}','${r['extra']??''}','${r['status']??''}'].where((v)=>v.trim().isNotEmpty).join(' • ')),
         isThreeLine:true,
-        trailing:PopupMenuButton<String>(onSelected:(v)async{if(v=='delete'){await BusinessDatabase.instance.deleteBusinessRecord((r['id'] as num).toInt());}else{final next=statuses[(statuses.indexOf((r['status']??'').toString())+1)%statuses.length];await BusinessDatabase.instance.updateBusinessRecordStatus((r['id'] as num).toInt(),next);}if(mounted)setState((){});},itemBuilder:(_)=>[PopupMenuItem(value:'status',child:Text(widget.hindi?'स्थिति बदलें':'Change status')),PopupMenuItem(value:'delete',child:Text(widget.hindi?'हटाएँ':'Delete'))]),
+        trailing:PopupMenuButton<String>(onSelected:(v)async{
+          final id=(r['id'] as num).toInt();
+          if(v=='delete'){await BusinessDatabase.instance.deleteBusinessRecord(id);}
+          else if(v=='edit'){
+            final editTitle=TextEditingController(text:(r['title']??'').toString());
+            final editDetail=TextEditingController(text:(r['detail']??'').toString());
+            final editExtra=TextEditingController(text:(r['extra']??'').toString());
+            final ok=await showDialog<bool>(context:context,builder:(dialogContext)=>AlertDialog(
+              title:Text(widget.hindi?'रिकॉर्ड एडिट करें':'Edit record'),
+              content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+                TextField(controller:editTitle,decoration:InputDecoration(labelText:hint1)),
+                TextField(controller:editDetail,decoration:InputDecoration(labelText:hint2)),
+                TextField(controller:editExtra,decoration:InputDecoration(labelText:hint3)),
+              ])),
+              actions:[
+                TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:Text(widget.hindi?'रद्द करें':'Cancel')),
+                FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:Text(widget.hindi?'सेव करें':'Save')),
+              ],
+            ));
+            if(ok==true && editTitle.text.trim().isNotEmpty){
+              await BusinessDatabase.instance.updateBusinessRecord(id,title:editTitle.text,detail:editDetail.text,extra:editExtra.text);
+            } else if(ok==true){
+              if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'नाम खाली नहीं हो सकता।':'Name cannot be empty.')));
+            }
+            editTitle.dispose();editDetail.dispose();editExtra.dispose();
+          } else {
+            final next=statuses[(statuses.indexOf((r['status']??'').toString())+1)%statuses.length];
+            await BusinessDatabase.instance.updateBusinessRecordStatus(id,next);
+          }
+          if(mounted)setState((){});
+        },itemBuilder:(_)=>[
+          PopupMenuItem(value:'edit',child:Text(widget.hindi?'एडिट करें':'Edit')),
+          PopupMenuItem(value:'status',child:Text(widget.hindi?'स्थिति बदलें':'Change status')),
+          PopupMenuItem(value:'delete',child:Text(widget.hindi?'हटाएँ':'Delete')),
+        ]),
       ))),
       if(kind=='document')Padding(padding:const EdgeInsets.all(8),child:Text(widget.hindi?'यहाँ दस्तावेज का नाम और रेफरेंस सेव होता है; फाइल अपलोड अभी शामिल नहीं है।':'This stores document names and references; file upload is not included yet.',style:const TextStyle(fontSize:11,color:Colors.grey))),
     ]);
