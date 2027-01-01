@@ -4029,6 +4029,68 @@ class AiStockReorderScreen extends StatelessWidget {
 
 
 
+class AiAdvancedInsightsScreen extends StatelessWidget {
+  final bool hindi; final String kind;
+  const AiAdvancedInsightsScreen({super.key,required this.hindi,required this.kind});
+  String get title {
+    const en={'customerRepeat':'AI Customer Retention Signals','poDelay':'AI Purchase Order Delay Watch','attendance':'AI Attendance Pattern','payroll':'AI Payroll Planner','supplierPayments':'AI Supplier Payment Summary','ledgerCheck':'AI Ledger Balance Check'};
+    const hi={'customerRepeat':'AI ग्राहक वापसी संकेत','poDelay':'AI खरीद ऑर्डर देरी अलर्ट','attendance':'AI अटेंडेंस पैटर्न','payroll':'AI सैलरी प्लानर','supplierPayments':'AI सप्लायर पेमेंट सारांश','ledgerCheck':'AI लेजर बैलेंस जाँच'};
+    return (hindi?hi:en)[kind]??'AI Insights';
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(title)),body:FutureBuilder<List<dynamic>>(
+    future:Future.wait([BusinessDatabase.instance.getInvoices(),BusinessDatabase.instance.getPurchaseOrders(),BusinessDatabase.instance.getAttendance(),BusinessDatabase.instance.getEmployees(),BusinessDatabase.instance.getSalaryRecords(),BusinessDatabase.instance.getAllSupplierPayments(),BusinessDatabase.instance.getTrialBalance()]),
+    builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'डेटा लोड नहीं हुआ।':'Could not load records.'));
+      final invoices=(snap.data![0] as List).cast<Map<String,Object?>>();
+      final orders=(snap.data![1] as List).cast<Map<String,Object?>>();
+      final attendance=(snap.data![2] as List).cast<Map<String,Object?>>();
+      final employees=(snap.data![3] as List).cast<Map<String,Object?>>();
+      final salaries=(snap.data![4] as List).cast<Map<String,Object?>>();
+      final supplierPays=(snap.data![5] as List).cast<Map<String,Object?>>();
+      final trial=(snap.data![6] as List).cast<Map<String,Object?>>();
+      final cards=<Widget>[];
+      if(kind=='customerRepeat'){
+        final groups=<String,List<Map<String,Object?>>>{};
+        for(final r in invoices){final n=(r['customer']??'').toString().trim();if(n.isNotEmpty)(groups[n]??=[]).add(r);}
+        final rows=groups.entries.toList()..sort((a,b)=>b.value.length.compareTo(a.value.length));
+        cards.add(_InsightTile(label:hindi?'इनवॉइस वाले ग्राहक':'Customers with invoices',value:groups.length.toString(),icon:Icons.people_outline));
+        for(final e in rows.take(30)){final total=e.value.fold<double>(0,(v,r)=>v+_aiNum(r['amount']));final due=e.value.fold<double>(0,(v,r)=>v+(_aiNum(r['amount'])-_aiNum(r['paid'])).clamp(0,double.infinity).toDouble());cards.add(_AiInsightCard(title:e.key,detail:e.value.length.toString()+(hindi?' इनवॉइस • कुल ':' invoices • total ')+_aiMoney(total)+(hindi?' • बाकी ':' • due ')+_aiMoney(due),icon:Icons.person_outline));}
+      }else if(kind=='poDelay'){
+        final pending=orders.where((r)=>_aiNum(r['received_qty'])<_aiNum(r['quantity'])&&(r['status']??'').toString().toLowerCase()!='cancelled').toList();
+        pending.sort((a,b)=>(_aiParseDate(a['created_at'])??DateTime(9999)).compareTo(_aiParseDate(b['created_at'])??DateTime(9999)));
+        cards.add(_InsightTile(label:hindi?'अधूरे खरीद ऑर्डर':'Incomplete purchase orders',value:pending.length.toString(),icon:Icons.assignment_late_outlined));
+        for(final r in pending.take(30)){final d=_aiParseDate(r['created_at']);final age=d==null?0:DateTime.now().difference(d).inDays;final left=(_aiNum(r['quantity'])-_aiNum(r['received_qty'])).toInt();cards.add(_AiInsightCard(title:(r['order_no']??'—').toString()+' • '+(r['supplier']??'').toString(),detail:(r['item_name']??'').toString()+' • '+(hindi?'बाकी मात्रा ':'Remaining ')+left.toString()+' • '+age.toString()+(hindi?' दिन पुराना':' days old'),icon:Icons.schedule,color:age>=7?Colors.orange:null));}
+      }else if(kind=='attendance'){
+        final groups=<String,List<Map<String,Object?>>>{};for(final r in attendance){final n=(r['employee_name']??'').toString();(groups[n]??=[]).add(r);}
+        final rows=groups.entries.toList()..sort((a,b)=>a.key.compareTo(b.key));
+        cards.add(_InsightTile(label:hindi?'अटेंडेंस एंट्री':'Attendance entries',value:attendance.length.toString(),icon:Icons.fact_check_outlined));
+        for(final e in rows){final present=e.value.where((r)=>(r['status']??'').toString().toLowerCase().contains('present')).length;final absent=e.value.where((r)=>(r['status']??'').toString().toLowerCase().contains('absent')).length;cards.add(_AiInsightCard(title:e.key,detail:(hindi?'कुल ':'Total ')+e.value.length.toString()+' • '+(hindi?'उपस्थित ':'Present ')+present.toString()+' • '+(hindi?'अनुपस्थित ':'Absent ')+absent.toString(),icon:Icons.person_pin_outlined));}
+      }else if(kind=='payroll'){
+        final expected=employees.fold<double>(0,(v,r)=>v+_aiNum(r['monthly_salary']));final paid=salaries.fold<double>(0,(v,r)=>v+_aiNum(r['amount']));
+        final months=<String,double>{};for(final r in salaries){final m=(r['month']??'').toString();months[m]=(months[m]??0)+_aiNum(r['amount']);}
+        cards.add(_InsightTile(label:hindi?'मासिक दर्ज सैलरी लागत':'Current monthly salary commitment',value:_aiMoney(expected),icon:Icons.account_balance_wallet_outlined));
+        cards.add(_InsightTile(label:hindi?'कुल सेव सैलरी भुगतान':'Recorded salary payments',value:_aiMoney(paid),icon:Icons.payments_outlined));
+        final rows=months.entries.toList()..sort((a,b)=>b.key.compareTo(a.key));for(final e in rows.take(18)){cards.add(_AiInsightCard(title:e.key,detail:_aiMoney(e.value),icon:Icons.calendar_month_outlined));}
+      }else if(kind=='supplierPayments'){
+        final groups=<String,double>{};for(final r in supplierPays){final n=(r['supplier']??'').toString().trim();final k=n.isEmpty?(hindi?'नाम नहीं दिया':'Unspecified'):n;groups[k]=(groups[k]??0)+_aiNum(r['amount']);}
+        final rows=groups.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));final total=groups.values.fold<double>(0,(a,b)=>a+b);
+        cards.add(_InsightTile(label:hindi?'कुल दर्ज सप्लायर भुगतान':'Total recorded supplier payments',value:_aiMoney(total),icon:Icons.payments_outlined));
+        for(final e in rows){cards.add(_AiInsightCard(title:e.key,detail:_aiMoney(e.value),icon:Icons.local_shipping_outlined));}
+      }else{
+        double debit=0,credit=0;for(final r in trial){debit+=_aiNum(r['debit_total']);credit+=_aiNum(r['credit_total']);}
+        cards.add(_InsightTile(label:hindi?'कुल Debit':'Total debits',value:_aiMoney(debit),icon:Icons.call_made));
+        cards.add(_InsightTile(label:hindi?'कुल Credit':'Total credits',value:_aiMoney(credit),icon:Icons.call_received));
+        final diff=(debit-credit).abs();cards.add(_AiInsightCard(title:diff<0.01?(hindi?'जर्नल कुल मिलान':'Journal totals match'):(hindi?'अंतर की समीक्षा करें':'Review the difference'),detail:(hindi?'Debit और Credit का अंतर: ':'Debit-credit difference: ')+_aiMoney(diff)+(hindi?'। यह केवल कुल जाँच है; ट्रायल बैलेंस के सभी नियमों की पुष्टि नहीं।':'. This is a totals check, not a full accounting audit.'),icon:diff<0.01?Icons.check_circle_outline:Icons.warning_amber_rounded,color:diff<0.01?Colors.green:Colors.orange));
+      }
+      if(cards.isEmpty)cards.add(_AiInsightCard(title:hindi?'अभी डेटा उपलब्ध नहीं':'No data available',detail:hindi?'संबंधित रिकॉर्ड जोड़ने पर विश्लेषण दिखेगा।':'Add relevant records to see this analysis.',icon:Icons.info_outline));
+      cards.add(Padding(padding:const EdgeInsets.all(10),child:Text(hindi?'यह सेव रिकॉर्ड पर आधारित नियम-आधारित संकेत हैं; निर्णय से पहले मूल रिकॉर्ड जाँचें।':'These are rule-based signals from saved records; verify source records before making decisions.',style:const TextStyle(fontSize:11,color:Colors.grey))));
+      return ListView(padding:const EdgeInsets.all(14),children:cards);
+    },
+  ));
+}
+
 class AiOperationsInsightsScreen extends StatelessWidget {
   final bool hindi; final String kind;
   const AiOperationsInsightsScreen({super.key,required this.hindi,required this.kind});
@@ -5128,6 +5190,12 @@ void _showMore(bool hi) {
       (hi ? 'AI धीमी गति वाला स्टॉक' : 'AI Slow-Moving Stock', hi ? 'लंबे समय से न हिले स्टॉक की जाँच' : 'Review stock with no recent movement', Icons.hourglass_empty, const Color(0xFFD97706)),
       (hi ? 'AI मासिक बिक्री ट्रेंड' : 'AI Monthly Sales Trend', hi ? 'महीने के अनुसार दर्ज बिक्री' : 'Recorded sales grouped by month', Icons.bar_chart, const Color(0xFF16865A)),
       (hi ? 'AI प्रमुख बिक्री रिकॉर्ड' : 'AI Top Sales Entries', hi ? 'अधिक बिक्री वाले रिकॉर्ड' : 'Rank sales entries by amount', Icons.leaderboard_outlined, const Color(0xFF0F8294)),
+      (hi ? 'AI ग्राहक वापसी संकेत' : 'AI Customer Retention Signals', hi ? 'बार-बार इनवॉइस वाले ग्राहकों का सार' : 'Summarize repeat-invoice customers', Icons.people_outline, const Color(0xFF16865A)),
+      (hi ? 'AI खरीद ऑर्डर देरी अलर्ट' : 'AI Purchase Order Delay Watch', hi ? 'अधूरे ऑर्डर और उनकी उम्र देखें' : 'Review incomplete orders and their age', Icons.assignment_late_outlined, const Color(0xFFD97706)),
+      (hi ? 'AI अटेंडेंस पैटर्न' : 'AI Attendance Pattern', hi ? 'कर्मचारी उपस्थिति का रिकॉर्ड सार' : 'Summarize recorded staff attendance', Icons.fact_check_outlined, const Color(0xFF2563A6)),
+      (hi ? 'AI सैलरी प्लानर' : 'AI Payroll Planner', hi ? 'मासिक सैलरी और भुगतान का सार' : 'Review monthly salary commitments and payments', Icons.account_balance_wallet_outlined, const Color(0xFF7C3AED)),
+      (hi ? 'AI सप्लायर पेमेंट सारांश' : 'AI Supplier Payment Summary', hi ? 'सप्लायर के अनुसार भुगतान' : 'Summarize payments by supplier', Icons.payments_outlined, const Color(0xFF16865A)),
+      (hi ? 'AI लेजर बैलेंस जाँच' : 'AI Ledger Balance Check', hi ? 'Debit-Credit कुल राशि मिलाएँ' : 'Compare total debit and credit', Icons.balance_outlined, const Color(0xFF0F8294)),
       (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting', hi ? 'Debit-Credit जर्नल और ट्रायल बैलेंस' : 'Balanced debit-credit journal and trial balance', Icons.account_balance_outlined, const Color(0xFF2563A6)),
        (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog', hi ? 'उत्पाद सूची कॉपी करके शेयर करें' : 'Copy and share your product list', Icons.storefront_outlined, const Color(0xFF2563A6)),
        (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights', hi ? 'बार-बार खरीदने वाले ग्राहक पहचानें' : 'Identify repeat and high-value customers', Icons.loyalty_outlined, const Color(0xFF16865A)),
@@ -5308,6 +5376,18 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiOperationsInsightsScreen(hindi: hi, kind: 'monthlySales')));
                           } else if (name == (hi ? 'AI प्रमुख बिक्री रिकॉर्ड' : 'AI Top Sales Entries')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiOperationsInsightsScreen(hindi: hi, kind: 'topSaleItems')));
+                          } else if (name == (hi ? 'AI ग्राहक वापसी संकेत' : 'AI Customer Retention Signals')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiAdvancedInsightsScreen(hindi: hi, kind: 'customerRepeat')));
+                          } else if (name == (hi ? 'AI खरीद ऑर्डर देरी अलर्ट' : 'AI Purchase Order Delay Watch')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiAdvancedInsightsScreen(hindi: hi, kind: 'poDelay')));
+                          } else if (name == (hi ? 'AI अटेंडेंस पैटर्न' : 'AI Attendance Pattern')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiAdvancedInsightsScreen(hindi: hi, kind: 'attendance')));
+                          } else if (name == (hi ? 'AI सैलरी प्लानर' : 'AI Payroll Planner')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiAdvancedInsightsScreen(hindi: hi, kind: 'payroll')));
+                          } else if (name == (hi ? 'AI सप्लायर पेमेंट सारांश' : 'AI Supplier Payment Summary')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiAdvancedInsightsScreen(hindi: hi, kind: 'supplierPayments')));
+                          } else if (name == (hi ? 'AI लेजर बैलेंस जाँच' : 'AI Ledger Balance Check')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiAdvancedInsightsScreen(hindi: hi, kind: 'ledgerCheck')));
                           } else if (name == (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountingJournalScreen(hindi: hi)));
                            } else if (name == (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog')) {
