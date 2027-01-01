@@ -56,7 +56,7 @@ class BusinessDatabase {
     }
   }
 
-  Future<Database> _openBusinessFile(String path) => openDatabase(path, version: 14,
+  Future<Database> _openBusinessFile(String path) => openDatabase(path, version: 15,
     onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -75,6 +75,9 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE supplier_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, supplier TEXT NOT NULL, amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, supplier TEXT NOT NULL, item_name TEXT NOT NULL, quantity INTEGER NOT NULL, received_qty INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE competitor_observations (id INTEGER PRIMARY KEY AUTOINCREMENT, competitor TEXT NOT NULL, item_name TEXT NOT NULL, category TEXT, market_price REAL NOT NULL, note TEXT, observed_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE ledger_accounts (code TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL)');
+        await db.execute('CREATE TABLE journal_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, memo TEXT NOT NULL, reference TEXT, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE journal_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, account_code TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0)');
     },
     onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -104,7 +107,52 @@ class BusinessDatabase {
         if (oldVersion < 12) { await db.execute('ALTER TABLE transactions ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0'); await db.execute('CREATE TABLE IF NOT EXISTS transaction_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_id INTEGER NOT NULL, action TEXT NOT NULL, old_title TEXT, new_title TEXT, old_amount REAL, new_amount REAL, old_phone TEXT, new_phone TEXT, reason TEXT, changed_at TEXT NOT NULL)'); }
         if (oldVersion < 13) await db.execute('ALTER TABLE invoices ADD COLUMN phone TEXT');
         if (oldVersion < 14) await db.execute('CREATE TABLE IF NOT EXISTS competitor_observations (id INTEGER PRIMARY KEY AUTOINCREMENT, competitor TEXT NOT NULL, item_name TEXT NOT NULL, category TEXT, market_price REAL NOT NULL, note TEXT, observed_at TEXT NOT NULL)');
+        if (oldVersion < 15) {
+          await db.execute('CREATE TABLE IF NOT EXISTS ledger_accounts (code TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL)');
+          await db.execute('CREATE TABLE IF NOT EXISTS journal_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, memo TEXT NOT NULL, reference TEXT, created_at TEXT NOT NULL)');
+          await db.execute('CREATE TABLE IF NOT EXISTS journal_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, account_code TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0)');
+        }
     });
+
+
+  Future<void> ensureAccountingAccounts() async {
+    final defaults = <Map<String,String>>[
+      {'code':'1000','name':'Cash','type':'Asset'},
+      {'code':'1010','name':'Bank','type':'Asset'},
+      {'code':'1100','name':'Accounts Receivable','type':'Asset'},
+      {'code':'1200','name':'Inventory','type':'Asset'},
+      {'code':'2000','name':'Accounts Payable','type':'Liability'},
+      {'code':'2100','name':'Tax Payable','type':'Liability'},
+      {'code':'3000','name':'Owner Capital','type':'Equity'},
+      {'code':'3100','name':'Owner Drawings','type':'Equity'},
+      {'code':'4000','name':'Sales Revenue','type':'Income'},
+      {'code':'4100','name':'Other Income','type':'Income'},
+      {'code':'5000','name':'Purchases / Cost of Goods','type':'Expense'},
+      {'code':'5100','name':'Rent Expense','type':'Expense'},
+      {'code':'5200','name':'Salary Expense','type':'Expense'},
+      {'code':'5300','name':'Other Expense','type':'Expense'},
+    ];
+    for (final a in defaults) {
+      await _database!.insert('ledger_accounts',a,conflictAlgorithm:ConflictAlgorithm.ignore);
+    }
+  }
+
+  Future<int> addJournalEntry({required String memo,required String debitCode,required String creditCode,required double amount,String reference=''}) async {
+    if (memo.trim().isEmpty || amount <= 0 || debitCode == creditCode) throw ArgumentError('Enter a description, positive amount and two different accounts.');
+    await ensureAccountingAccounts();
+    return _database!.transaction((txn) async {
+      final id=await txn.insert('journal_entries',{'entry_date':DateTime.now().toIso8601String(),'memo':memo.trim(),'reference':reference.trim(),'created_at':DateTime.now().toIso8601String()});
+      await txn.insert('journal_lines',{'entry_id':id,'account_code':debitCode,'debit':amount,'credit':0.0});
+      await txn.insert('journal_lines',{'entry_id':id,'account_code':creditCode,'debit':0.0,'credit':amount});
+      return id;
+    });
+  }
+
+  Future<List<Map<String,Object?>>> getJournalEntries() async => _database!.rawQuery('SELECT e.id,e.entry_date,e.memo,e.reference,COALESCE(SUM(l.debit),0) AS debit_total,COALESCE(SUM(l.credit),0) AS credit_total FROM journal_entries e LEFT JOIN journal_lines l ON l.entry_id=e.id GROUP BY e.id ORDER BY e.entry_date DESC,e.id DESC');
+  Future<List<Map<String,Object?>>> getTrialBalance() async {
+    await ensureAccountingAccounts();
+    return _database!.rawQuery('SELECT a.code,a.name,a.type,COALESCE(SUM(l.debit),0) AS debit_total,COALESCE(SUM(l.credit),0) AS credit_total FROM ledger_accounts a LEFT JOIN journal_lines l ON l.account_code=a.code GROUP BY a.code,a.name,a.type ORDER BY a.code');
+  }
 
   Future<List<Map<String, Object?>>> getManagedBusinesses() async =>
       _registry!.query('managed_businesses', orderBy: 'created_at ASC');
@@ -277,7 +325,7 @@ class BusinessDatabase {
   Future<int> updateEmployee(int id, String name, String role, String phone, double salary) => _database!.update('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary}, where: 'id = ?', whereArgs: [id]);
   Future<int> deleteEmployee(int id) => _database!.delete('employees', where: 'id = ?', whereArgs: [id]);
   Future<List<Map<String, Object?>>> getAttendance() => _database!.query('attendance', orderBy: 'day DESC');
-  static const List<String> backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders','competitor_observations'];
+  static const List<String> backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders','competitor_observations','ledger_accounts','journal_entries','journal_lines'];
   Future<String> exportBackupJson() async {
     final data = <String, dynamic>{'app':'Bharat Business Saathi','format_version':1,'created_at':DateTime.now().toIso8601String(),'tables':<String,dynamic>{}};
     final tables = data['tables'] as Map<String,dynamic>;
@@ -3358,6 +3406,44 @@ class AiStockReorderScreen extends StatelessWidget {
 }
 
 
+
+class AccountingJournalScreen extends StatefulWidget {
+ final bool hindi;const AccountingJournalScreen({super.key,required this.hindi});
+ @override State<AccountingJournalScreen> createState()=>_AccountingJournalScreenState();
+}
+class _AccountingJournalScreenState extends State<AccountingJournalScreen> {
+ final memo=TextEditingController();final amount=TextEditingController();final reference=TextEditingController();
+ String debit='1000',credit='4000';bool saving=false;
+ final names=<String,String>{'1000':'Cash','1010':'Bank','1100':'Accounts Receivable','1200':'Inventory','2000':'Accounts Payable','2100':'Tax Payable','3000':'Owner Capital','3100':'Owner Drawings','4000':'Sales Revenue','4100':'Other Income','5000':'Purchases / Cost of Goods','5100':'Rent Expense','5200':'Salary Expense','5300':'Other Expense'};
+ @override void initState(){super.initState();BusinessDatabase.instance.ensureAccountingAccounts();}
+ @override void dispose(){memo.dispose();amount.dispose();reference.dispose();super.dispose();}
+ String label(String code)=>widget.hindi?({'1000':'नकद','1010':'बैंक','1100':'ग्राहक से लेना','1200':'स्टॉक','2000':'सप्लायर को देना','2100':'टैक्स देय','3000':'मालिक की पूँजी','3100':'मालिक की निकासी','4000':'बिक्री आय','4100':'अन्य आय','5000':'खरीद / लागत','5100':'किराया खर्च','5200':'वेतन खर्च','5300':'अन्य खर्च'}[code]??names[code]!):names[code]!;
+ Future<void> save() async {final v=double.tryParse(amount.text.trim());if(memo.text.trim().isEmpty||v==null||v<=0||debit==credit){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'विवरण, सही राशि और अलग Debit/Credit खाते भरें।':'Enter a description, valid amount and different debit/credit accounts.')));return;}setState(()=>saving=true);try{await BusinessDatabase.instance.addJournalEntry(memo:memo.text,debitCode:debit,creditCode:credit,amount:v,reference:reference.text);memo.clear();amount.clear();reference.clear();if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'दोनों पक्षों की एंट्री सेव हुई।':'Balanced journal entry saved.')));setState(()=>saving=false);}}catch(e){if(mounted)setState(()=>saving=false);}}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.hindi?'डबल-एंट्री अकाउंटिंग':'Double-Entry Accounting')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getJournalEntries(),BusinessDatabase.instance.getTrialBalance()]),builder:(context,s){
+ if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError||!s.hasData)return Center(child:Text(widget.hindi?'लेजर लोड नहीं हुआ':'Could not load ledger'));
+ final entries=s.data![0] as List<Map<String,Object?>>;final balances=s.data![1] as List<Map<String,Object?>>;final debitTotal=balances.fold<double>(0,(v,r)=>v+((r['debit_total'] as num?)?.toDouble()??0));final creditTotal=balances.fold<double>(0,(v,r)=>v+((r['credit_total'] as num?)?.toDouble()??0));
+ Widget accountPicker(String title,String value,ValueChanged<String?> changed)=>DropdownButtonFormField<String>(value:value,decoration:InputDecoration(labelText:title,border:const OutlineInputBorder()),items:names.keys.map((k)=>DropdownMenuItem(value:k,child:Text(label(k),overflow:TextOverflow.ellipsis))).toList(),onChanged:(v)=>setState(()=>changed(v)));
+ return ListView(padding:const EdgeInsets.all(14),children:[
+ _AiInsightCard(title:widget.hindi?'हर एंट्री संतुलित':'Every entry stays balanced',detail:widget.hindi?'हर रिकॉर्ड में Debit और Credit बराबर राशि से सेव होते हैं।':'Each journal entry saves equal debit and credit amounts.',icon:Icons.balance_outlined),
+ Card(child:ListTile(title:Text(widget.hindi?'कुल Debit':'Total debit'),trailing:Text('₹'+debitTotal.toStringAsFixed(2)))),Card(child:ListTile(title:Text(widget.hindi?'कुल Credit':'Total credit'),trailing:Text('₹'+creditTotal.toStringAsFixed(2)))),
+ Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ Text(widget.hindi?'नई जर्नल एंट्री':'New journal entry',style:Theme.of(context).textTheme.titleLarge),
+ const SizedBox(height:10),TextField(controller:memo,decoration:InputDecoration(labelText:widget.hindi?'विवरण':'Description',border:const OutlineInputBorder())),
+ const SizedBox(height:10),TextField(controller:reference,decoration:InputDecoration(labelText:widget.hindi?'रेफरेंस (वैकल्पिक)':'Reference (optional)',border:const OutlineInputBorder())),
+ const SizedBox(height:10),TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:widget.hindi?'राशि ₹':'Amount ₹',border:const OutlineInputBorder())),
+ const SizedBox(height:10),accountPicker(widget.hindi?'Debit खाता':'Debit account',debit,(v){if(v!=null)debit=v;}),
+ const SizedBox(height:10),accountPicker(widget.hindi?'Credit खाता':'Credit account',credit,(v){if(v!=null)credit=v;}),
+ const SizedBox(height:12),FilledButton.icon(onPressed:saving?null:save,icon:const Icon(Icons.save),label:Text(widget.hindi?'एंट्री सेव करें':'Save entry')),
+ ]))),
+ Text(widget.hindi?'जर्नल हिस्ट्री':'Journal history',style:Theme.of(context).textTheme.titleLarge),
+ ...entries.map((e)=>Card(child:ListTile(title:Text((e['memo']??'').toString()),subtitle:Text((e['entry_date']??'').toString().split('T').first+' • '+(e['id']??'').toString()),trailing:Text('₹'+((e['debit_total'] as num?)?.toDouble()??0).toStringAsFixed(2))))),
+ Text(widget.hindi?'ट्रायल बैलेंस':'Trial balance',style:Theme.of(context).textTheme.titleLarge),
+ ...balances.map((a){final d=(a['debit_total'] as num?)?.toDouble()??0;final cr=(a['credit_total'] as num?)?.toDouble()??0;return Card(child:ListTile(title:Text(label((a['code']??'').toString())),subtitle:Text((a['type']??'').toString()),trailing:Text('Dr ₹'+d.toStringAsFixed(0)+'\nCr ₹'+cr.toStringAsFixed(0),textAlign:TextAlign.end)));}),
+ ]);
+ }));
+ }
+}
+
 class MerchantCatalogScreen extends StatelessWidget {
  final bool hindi; const MerchantCatalogScreen({super.key,required this.hindi});
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(hindi?'डिजिटल प्रोडक्ट कैटलॉग':'Digital Product Catalog')),body:FutureBuilder<List<dynamic>>(future:Future.wait([BusinessDatabase.instance.getBusinessProfile(),BusinessDatabase.instance.getProducts()]),builder:(context,s){
@@ -3772,7 +3858,8 @@ void _showMore(bool hi) {
       (hi ? 'AI ग्राहक वापसी संकेत' : 'AI Customer Win-back', hi ? 'पुराने ग्राहकों के फॉलो-अप संकेत' : 'Follow-up signals for past customers', Icons.person_search_outlined, const Color(0xFF16865A)),
       (hi ? 'AI खर्च असामान्यता' : 'AI Expense Spike Signals', hi ? 'कैटेगरी औसत से अधिक खर्च' : 'Expenses high vs category history', Icons.warning_amber_rounded, const Color(0xFFD97706)),
       (hi ? 'AI स्टॉक रीऑर्डर सलाह' : 'AI Stock Reorder Advisor', hi ? 'स्टॉक मूवमेंट के आधार पर समीक्षा' : 'Review stock using recorded outflow', Icons.inventory_2_outlined, const Color(0xFF0F8294)),
-      (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog', hi ? 'उत्पाद सूची कॉपी करके शेयर करें' : 'Copy and share your product list', Icons.storefront_outlined, const Color(0xFF2563A6)),
+      (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting', hi ? 'Debit-Credit जर्नल और ट्रायल बैलेंस' : 'Balanced debit-credit journal and trial balance', Icons.account_balance_outlined, const Color(0xFF2563A6)),
+       (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog', hi ? 'उत्पाद सूची कॉपी करके शेयर करें' : 'Copy and share your product list', Icons.storefront_outlined, const Color(0xFF2563A6)),
        (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights', hi ? 'बार-बार खरीदने वाले ग्राहक पहचानें' : 'Identify repeat and high-value customers', Icons.loyalty_outlined, const Color(0xFF16865A)),
        (hi ? 'ग्राहक सेगमेंट' : 'Customer Segments', hi ? 'ग्राहकों को समूहों में बाँटें' : 'Group customers by invoice activity', Icons.groups_2_outlined, const Color(0xFF0F8294)),
        (hi ? 'GST रिकॉर्ड तैयारी चेक' : 'GST Record Readiness Check', hi ? 'प्रोफाइल और इनवॉइस रिकॉर्ड जाँचें' : 'Check profile and invoice completeness', Icons.fact_check_outlined, const Color(0xFFD97706)),
@@ -3897,7 +3984,9 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiExpenseSpikeScreen(hindi: hi)));
                           } else if (name == (hi ? 'AI स्टॉक रीऑर्डर सलाह' : 'AI Stock Reorder Advisor')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiStockReorderScreen(hindi: hi)));
-                          } else if (name == (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog')) {
+                          } else if (name == (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountingJournalScreen(hindi: hi)));
+                           } else if (name == (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => MerchantCatalogScreen(hindi: hi)));
                            } else if (name == (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerLoyaltyScreen(hindi: hi)));
