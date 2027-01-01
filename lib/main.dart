@@ -4028,6 +4028,104 @@ class AiStockReorderScreen extends StatelessWidget {
 
 
 
+
+class AiCashFlowAssistantScreen extends StatelessWidget {
+  final bool hindi;
+  const AiCashFlowAssistantScreen({super.key,required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(hindi?'AI कैश फ्लो सहायक':'AI Cash Flow Assistant')),
+    body:FutureBuilder<List<dynamic>>(future:Future.wait([
+      BusinessDatabase.instance.getTransactions(),
+      BusinessDatabase.instance.getExpenses(),
+      BusinessDatabase.instance.getPurchases(),
+      BusinessDatabase.instance.getInvoices(),
+    ]),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'कैश फ्लो रिकॉर्ड लोड नहीं हुए।':'Could not load cash flow records.'));
+      final tx=(snap.data![0] as List).cast<Map<String,Object?>>();
+      final expenses=(snap.data![1] as List).cast<Map<String,Object?>>();
+      final purchases=(snap.data![2] as List).cast<Map<String,Object?>>();
+      final invoices=(snap.data![3] as List).cast<Map<String,Object?>>();
+      final start=DateTime.now().subtract(const Duration(days:30));
+      bool recent(Map<String,Object?> r)=>_aiParseDate(r['created_at'])?.isAfter(start)==true;
+      double total(Iterable<Map<String,Object?>> rows)=>rows.fold<double>(0,(v,r)=>v+_aiNum(r['amount']));
+      final sales=total(tx.where((r)=>r['kind']=='sale'&&recent(r)));
+      final out=total(expenses.where(recent))+total(purchases.where(recent));
+      final received=total(invoices.where(recent).map((r)=>{'amount':r['paid']}));
+      final due=invoices.fold<double>(0,(v,r)=>v+(_aiNum(r['amount'])-_aiNum(r['paid'])).clamp(0,double.infinity).toDouble());
+      final net=sales-out;
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        _InsightTile(label:hindi?'पिछले 30 दिन की दर्ज बिक्री':'Recorded sales in last 30 days',value:_aiMoney(sales),icon:Icons.trending_up),
+        _InsightTile(label:hindi?'पिछले 30 दिन के खर्च और खरीद':'Expenses and purchases in last 30 days',value:_aiMoney(out),icon:Icons.outbound),
+        _InsightTile(label:hindi?'इनवॉइस में कुल बाकी':'Total invoice outstanding',value:_aiMoney(due),icon:Icons.account_balance_wallet_outlined),
+        _AiInsightCard(title:hindi?'सरल कैश फ्लो अंतर':'Simple cash-flow difference',detail:_aiMoney(net)+(hindi?' (दर्ज बिक्री − दर्ज खर्च − खरीद)। यह बैंक बैलेंस नहीं है।':' (recorded sales − expenses − purchases). This is not a bank balance.'),icon:Icons.calculate_outlined,color:net>=0?const Color(0xFF16865A):Colors.orange),
+        _AiInsightCard(title:hindi?'पेमेंट रिकॉर्ड जाँचें':'Review payment records',detail:(hindi?'पिछले 30 दिनों के इनवॉइस में दर्ज प्राप्त राशि: ':'Payments marked received on invoices created in the last 30 days: ')+_aiMoney(received),icon:Icons.payments_outlined),
+        _AiInsightCard(title:hindi?'अगला कदम':'Suggested review',detail:due>0?(hindi?'बकाया इनवॉइस की सूची खोलकर ग्राहकों से पेमेंट स्थिति की पुष्टि करें।':'Review outstanding invoices and confirm payment status with customers.'):(hindi?'फिलहाल दर्ज इनवॉइस में बकाया नहीं दिख रहा।':'No outstanding amount is shown in saved invoices.'),icon:Icons.lightbulb_outline),
+        Padding(padding:const EdgeInsets.all(8),child:Text(hindi?'यह अनुमान ऐप में दर्ज रिकॉर्ड पर आधारित है। नकद/बैंक बैलेंस या वास्तविक लाभ नहीं दर्शाता।':'This is based on records saved in the app. It does not represent actual cash/bank balance or profit.',style:const TextStyle(fontSize:11,color:Colors.grey))),
+      ]);
+    }),
+  );
+}
+
+class AiCustomerPaymentRiskScreen extends StatelessWidget {
+  final bool hindi;
+  const AiCustomerPaymentRiskScreen({super.key,required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(hindi?'AI ग्राहक पेमेंट फॉलोअप':'AI Customer Payment Follow-up')),
+    body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getInvoices(),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'इनवॉइस रिकॉर्ड लोड नहीं हुए।':'Could not load invoice records.'));
+      final grouped=<String,List<Map<String,Object?>>>{};
+      for(final r in snap.data!){final name=(r['customer']??'').toString().trim();if(name.isNotEmpty&&_aiNum(r['amount'])>_aiNum(r['paid']))(grouped[name]??=<Map<String,Object?>>[]).add(r);}
+      final now=DateTime.now();
+      final customers=grouped.entries.map((e){
+        double balance=0;int oldest=0;int count=0;
+        for(final r in e.value){final due=(_aiNum(r['amount'])-_aiNum(r['paid'])).clamp(0,double.infinity).toDouble();balance+=due;count++;final d=_aiParseDate(r['created_at']);if(d!=null){final age=now.difference(d).inDays;if(age>oldest)oldest=age;}}
+        return <String,Object?>{'name':e.key,'due':balance,'oldest':oldest,'count':count};
+      }).toList()..sort((a,b)=>(b['oldest'] as int).compareTo(a['oldest'] as int));
+      final older=customers.where((e)=>(e['oldest'] as int)>=7).length;
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        _InsightTile(label:hindi?'बकाया वाले ग्राहक':'Customers with outstanding invoices',value:customers.length.toString(),icon:Icons.people_outline),
+        _InsightTile(label:hindi?'7+ दिन पुराने बकाया वाले':'With invoices 7+ days old',value:older.toString(),icon:Icons.schedule),
+        _AiInsightCard(title:hindi?'फॉलोअप प्राथमिकता':'Follow-up priority',detail:hindi?'सबसे पुराने बकाया रिकॉर्ड पहले जाँचें। यह जोखिम स्कोर नहीं, केवल उम्र और बकाया पर आधारित क्रम है।':'Review the oldest outstanding records first. This is not a credit-risk score; it is sorted by invoice age and outstanding amount.',icon:Icons.rule_outlined),
+        if(customers.isEmpty)_AiInsightCard(title:hindi?'कोई बकाया नहीं':'No outstanding invoices',detail:hindi?'सभी रिकॉर्ड किए गए इनवॉइस भुगतान हैं।':'All saved invoices are marked paid.',icon:Icons.check_circle_outline,color:const Color(0xFF16865A)),
+        ...customers.map((e)=>_AiInsightCard(title:e['name'].toString(),detail:(hindi?'बाकी ':'Due ')+_aiMoney(e['due'] as double)+' • '+e['count'].toString()+(hindi?' इनवॉइस • सबसे पुराना ':' invoices • oldest ')+(e['oldest'] as int).toString()+(hindi?' दिन':' days'),icon:Icons.person_search_outlined,color:(e['oldest'] as int)>=7?Colors.orange:const Color(0xFF2563A6))),
+        Padding(padding:const EdgeInsets.all(8),child:Text(hindi?'किसी ग्राहक को दोषी या जोखिमपूर्ण मानने का निष्कर्ष नहीं है। भुगतान की तारीख और बातचीत की पुष्टि स्वयं करें।':'This does not label a customer as risky or at fault. Confirm payment dates and communications directly.',style:const TextStyle(fontSize:11,color:Colors.grey))),
+      ]);
+    }),
+  );
+}
+
+class AiSalesPatternScreen extends StatelessWidget {
+  final bool hindi;
+  const AiSalesPatternScreen({super.key,required this.hindi});
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(hindi?'AI बिक्री पैटर्न':'AI Sales Pattern')),
+    body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getTransactions(),builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'बिक्री रिकॉर्ड लोड नहीं हुए।':'Could not load sales records.'));
+      final days=List<double>.filled(7,0);final counts=List<int>.filled(7,0);
+      for(final r in snap.data!){if(r['kind']!='sale')continue;final d=_aiParseDate(r['created_at']);if(d==null)continue;final i=d.weekday-1;days[i]+=_aiNum(r['amount']);counts[i]++;}
+      final maxDay=days.indexOf(days.reduce((a,b)=>a>b?a:b));
+      final minDay=days.indexWhere((v)=>v>0);
+      const en=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+      const hi=['सोमवार','मंगलवार','बुधवार','गुरुवार','शुक्रवार','शनिवार','रविवार'];
+      final total=days.fold<double>(0,(a,b)=>a+b);
+      return ListView(padding:const EdgeInsets.all(14),children:[
+        _InsightTile(label:hindi?'कुल दर्ज बिक्री':'Total recorded sales',value:_aiMoney(total),icon:Icons.show_chart),
+        _AiInsightCard(title:hindi?'सबसे अधिक बिक्री वाला दिन':'Highest recorded sales day',detail:total<=0?(hindi?'अभी बिक्री रिकॉर्ड नहीं है।':'No sales are recorded yet.'):(hindi?hi[maxDay]+' • '+_aiMoney(days[maxDay]):en[maxDay]+' • '+_aiMoney(days[maxDay]),icon:Icons.trending_up,color:const Color(0xFF16865A)),
+        if(minDay>=0&&total>0)_AiInsightCard(title:hindi?'सबसे कम बिक्री वाला सक्रिय दिन':'Lowest active sales day',detail:(hindi?hi[minDay]:en[minDay])+' • '+_aiMoney(days[minDay]),icon:Icons.trending_down),
+        Text(hindi?'सप्ताह के दिन अनुसार बिक्री':'Sales by weekday',style:Theme.of(context).textTheme.titleMedium),
+        ...List.generate(7,(i)=>Card(child:ListTile(title:Text(hindi?hi[i]:en[i]),subtitle:Text(counts[i].toString()+(hindi?' बिक्री एंट्री':' sale entries')),trailing:Text(_aiMoney(days[i]),style:const TextStyle(fontWeight:FontWeight.bold))))),
+        Padding(padding:const EdgeInsets.all(8),child:Text(hindi?'यह सभी उपलब्ध बिक्री रिकॉर्ड का सरल समूह है। इससे भविष्य की बिक्री या ग्राहक व्यवहार की गारंटी नहीं मिलती।':'This groups all available sales records by weekday. It does not guarantee future sales or customer behavior.',style:const TextStyle(fontSize:11,color:Colors.grey))),
+      ]);
+    }),
+  );
+}
+
 class GstSummaryScreen extends StatefulWidget {
   final bool hindi;
   const GstSummaryScreen({super.key, required this.hindi});
@@ -4966,6 +5064,9 @@ void _showMore(bool hi) {
       (hi ? 'AI ग्राहक वापसी संकेत' : 'AI Customer Win-back', hi ? 'पुराने ग्राहकों के फॉलो-अप संकेत' : 'Follow-up signals for past customers', Icons.person_search_outlined, const Color(0xFF16865A)),
       (hi ? 'AI खर्च असामान्यता' : 'AI Expense Spike Signals', hi ? 'कैटेगरी औसत से अधिक खर्च' : 'Expenses high vs category history', Icons.warning_amber_rounded, const Color(0xFFD97706)),
       (hi ? 'AI स्टॉक रीऑर्डर सलाह' : 'AI Stock Reorder Advisor', hi ? 'स्टॉक मूवमेंट के आधार पर समीक्षा' : 'Review stock using recorded outflow', Icons.inventory_2_outlined, const Color(0xFF0F8294)),
+      (hi ? 'AI कैश फ्लो सहायक' : 'AI Cash Flow Assistant', hi ? 'बिक्री, खर्च, खरीद और बकाया का सार' : 'Review sales, expenses, purchases and dues', Icons.account_balance_wallet_outlined, const Color(0xFF16865A)),
+      (hi ? 'AI ग्राहक पेमेंट फॉलोअप' : 'AI Customer Payment Follow-up', hi ? 'पुराने बकाया की प्राथमिकता सूची' : 'Prioritize older outstanding invoices', Icons.person_search_outlined, const Color(0xFFD97706)),
+      (hi ? 'AI बिक्री पैटर्न' : 'AI Sales Pattern', hi ? 'सप्ताह के दिन अनुसार बिक्री रिकॉर्ड' : 'Group recorded sales by weekday', Icons.insights_outlined, const Color(0xFF2563A6)),
       (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting', hi ? 'Debit-Credit जर्नल और ट्रायल बैलेंस' : 'Balanced debit-credit journal and trial balance', Icons.account_balance_outlined, const Color(0xFF2563A6)),
        (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog', hi ? 'उत्पाद सूची कॉपी करके शेयर करें' : 'Copy and share your product list', Icons.storefront_outlined, const Color(0xFF2563A6)),
        (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights', hi ? 'बार-बार खरीदने वाले ग्राहक पहचानें' : 'Identify repeat and high-value customers', Icons.loyalty_outlined, const Color(0xFF16865A)),
@@ -5128,6 +5229,12 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiExpenseSpikeScreen(hindi: hi)));
                           } else if (name == (hi ? 'AI स्टॉक रीऑर्डर सलाह' : 'AI Stock Reorder Advisor')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiStockReorderScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI कैश फ्लो सहायक' : 'AI Cash Flow Assistant')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiCashFlowAssistantScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI ग्राहक पेमेंट फॉलोअप' : 'AI Customer Payment Follow-up')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiCustomerPaymentRiskScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI बिक्री पैटर्न' : 'AI Sales Pattern')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiSalesPatternScreen(hindi: hi)));
                           } else if (name == (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountingJournalScreen(hindi: hi)));
                            } else if (name == (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog')) {
