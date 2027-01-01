@@ -3611,14 +3611,15 @@ class GstReadinessScreen extends StatelessWidget {
 }
 
 
+
 class BusinessInsightsScreen extends StatelessWidget {
   final bool hindi; final String kind;
   const BusinessInsightsScreen({super.key,required this.hindi,required this.kind});
   @override Widget build(BuildContext context) {
     final hi=hindi;
-    final titles={'returns':hi?'सेल्स रिटर्न एनालिसिस':'Sales Return Analysis','supplier':hi?'सप्लायर परफॉर्मेंस':'Supplier Performance Insights','planning':hi?'परचेज प्लानिंग असिस्टेंट':'Purchase Planning Assistant','performance':hi?'बिजनेस परफॉर्मेंस डैशबोर्ड':'Business Performance Dashboard'};
+    final titles={'returns':hi?'सेल्स रिटर्न एनालिसिस':'Sales Return Analysis','supplier':hi?'सप्लायर परफॉर्मेंस':'Supplier Performance Insights','planning':hi?'परचेज प्लानिंग असिस्टेंट':'Purchase Planning Assistant','performance':hi?'बिजनेस परफॉर्मेंस डैशबोर्ड':'Business Performance Dashboard','followup':hi?'कस्टमर ड्यू फॉलोअप':'Customer Due Follow-up','cashday':hi?'डेली कैश समरी':'Daily Cash Summary','stockhealth':hi?'स्टॉक हेल्थ डैशबोर्ड':'Stock Health Dashboard','collection':hi?'इनवॉइस कलेक्शन इनसाइट्स':'Invoice Collection Insights'};
     return Scaffold(appBar:AppBar(title:Text(titles[kind]??'Business Insights')),body:FutureBuilder<List<dynamic>>(
-      future:Future.wait([BusinessDatabase.instance.getPurchases(),BusinessDatabase.instance.getInvoices(),BusinessDatabase.instance.getExpenses(),BusinessDatabase.instance.getProducts(),BusinessDatabase.instance.getBusinessRecords('return'),BusinessDatabase.instance.getAllSupplierPayments()]),
+      future:Future.wait([BusinessDatabase.instance.getPurchases(),BusinessDatabase.instance.getInvoices(),BusinessDatabase.instance.getExpenses(),BusinessDatabase.instance.getProducts(),BusinessDatabase.instance.getBusinessRecords('return'),BusinessDatabase.instance.getAllSupplierPayments(),BusinessDatabase.instance.getTransactions()]),
       builder:(context,snap){
         if(snap.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
         if(snap.hasError)return Center(child:Text(hi?'डेटा लोड नहीं हुआ':'Could not load data'));
@@ -3628,11 +3629,14 @@ class BusinessInsightsScreen extends StatelessWidget {
         final products=(snap.data![3] as List).cast<Map<String,Object?>>();
         final returns=(snap.data![4] as List).cast<Map<String,Object?>>();
         final supplierPays=(snap.data![5] as List).cast<Map<String,Object?>>();
+        final transactions=(snap.data![6] as List).cast<Map<String,Object?>>();
         double total(List<Map<String,Object?>> rows,String key)=>rows.fold(0.0,(v,r)=>v+((r[key] as num?)?.toDouble()??0));
         Widget metric(String label,String value,{String? note})=>Card(child:ListTile(title:Text(label),subtitle:note==null?null:Text(note),trailing:Text(value,style:const TextStyle(fontWeight:FontWeight.w800,color:Color(0xFF1769C2)))));
         final sales=total(invoices,'amount'),buy=total(purchases,'amount'),expense=total(expenses,'amount');
         final due=invoices.fold(0.0,(v,r)=>v+(((r['amount'] as num?)?.toDouble()??0)-((r['paid'] as num?)?.toDouble()??0)));
         final low=products.where((p)=>((p['quantity'] as num?)?.toInt()??0)<=5).toList();
+        final zero=products.where((p)=>((p['quantity'] as num?)?.toInt()??0)<=0).length;
+        final stockValue=products.fold(0.0,(v,p)=>v+(((p['quantity'] as num?)?.toDouble()??0)*((p['price'] as num?)?.toDouble()??0)));
         final bought=<String,double>{},paid=<String,double>{};
         for(final p in purchases){final n=(p['supplier']??'').toString().trim();if(n.isNotEmpty)bought[n]=(bought[n]??0)+((p['amount'] as num?)?.toDouble()??0);}
         for(final p in supplierPays){final n=(p['supplier']??'').toString().trim();if(n.isNotEmpty)paid[n]=(paid[n]??0)+((p['amount'] as num?)?.toDouble()??0);}
@@ -3641,25 +3645,60 @@ class BusinessInsightsScreen extends StatelessWidget {
           widgets.add(metric(hi?'कुल रिटर्न रिकॉर्ड':'Return records',returns.length.toString()));
           final statuses=<String,int>{};for(final r in returns){final st=(r['status']??'Unknown').toString();statuses[st]=(statuses[st]??0)+1;}
           for(final e in statuses.entries)widgets.add(metric(e.key,e.value.toString()));
-          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'नोट: रिटर्न राशि अलग अकाउंटिंग फील्ड में सेव नहीं होती, इसलिए यहाँ रिकॉर्ड और स्टेटस की गिनती है।':'Return value is not stored in a dedicated accounting field; this view counts records and statuses only.')));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'रिटर्न राशि अलग अकाउंटिंग फील्ड में सेव नहीं होती; यहाँ रिकॉर्ड और स्टेटस की गिनती है।':'Return value is not stored in a dedicated accounting field; this view counts records and statuses only.')));
         } else if(kind=='supplier'){
           final names={...bought.keys,...paid.keys}.toList()..sort();
           widgets.add(metric(hi?'सप्लायर रिकॉर्ड':'Suppliers with activity',names.length.toString()));
           for(final n in names){final b=bought[n]??0,p=paid[n]??0;widgets.add(metric(n,'₹\${b.toStringAsFixed(0)}',note:'\${hi?'भुगतान':'Paid'}: ₹\${p.toStringAsFixed(0)} • \${hi?'अनुमानित बाकी':'Estimated balance'}: ₹\${(b-p).toStringAsFixed(0)}'));}
           if(names.isEmpty)widgets.add(metric(hi?'अभी खरीद डेटा नहीं':'No purchase data','—'));
-          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'यह सारांश खरीद और सप्लायर भुगतान पर आधारित है; गुणवत्ता/डिलीवरी स्कोर शामिल नहीं।':'Based on saved purchases and supplier payments; quality and delivery scores are not included.')));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'खरीद और सप्लायर भुगतान पर आधारित; गुणवत्ता/डिलीवरी स्कोर शामिल नहीं।':'Based on purchases and supplier payments; quality and delivery scores are not included.')));
         } else if(kind=='planning'){
           widgets.add(metric(hi?'कम स्टॉक प्रोडक्ट (5 या कम)':'Low-stock products (≤5)',low.length.toString()));
           for(final p in low){final q=(p['quantity'] as num?)?.toInt()??0;widgets.add(metric((p['name']??'').toString(),hi?'मौजूदा स्टॉक: $q':'Current stock: $q',note:hi?'खरीद की जरूरत जाँचें':'Review replenishment need'));}
           if(low.isEmpty)widgets.add(metric(hi?'कम स्टॉक अलर्ट नहीं':'No low-stock items','✓'));
           widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'सुझाव मौजूदा स्टॉक पर आधारित है; बिक्री की गति और सप्लायर लीड टाइम शामिल नहीं।':'Uses current stock only; sales velocity and supplier lead times are not included.')));
-        } else {
+        } else if(kind=='performance'){
           widgets.add(metric(hi?'कुल इनवॉइस बिक्री':'Invoice sales','₹\${sales.toStringAsFixed(0)}'));
           widgets.add(metric(hi?'कुल खरीद':'Purchases','₹\${buy.toStringAsFixed(0)}'));
           widgets.add(metric(hi?'कुल खर्च':'Expenses','₹\${expense.toStringAsFixed(0)}'));
           widgets.add(metric(hi?'इनवॉइस बकाया':'Invoice due','₹\${due.toStringAsFixed(0)}'));
           widgets.add(metric(hi?'कम स्टॉक प्रोडक्ट':'Low-stock products',low.length.toString()));
           widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'ये सेव रिकॉर्ड के कुल आंकड़े हैं, टैक्स-समायोजित या प्रमाणित नेट प्रॉफिट नहीं।':'Totals from saved records, not tax-adjusted or certified net profit.')));
+        } else if(kind=='followup'){
+          final byCustomer=<String,double>{};final count=<String,int>{};
+          for(final inv in invoices){final amount=(inv['amount'] as num?)?.toDouble()??0,paidAmt=(inv['paid'] as num?)?.toDouble()??0;final date=DateTime.tryParse((inv['created_at']??'').toString());if(amount<=paidAmt||date==null||DateTime.now().difference(date).inDays<7)continue;final name=(inv['customer']??'').toString().trim();if(name.isEmpty)continue;byCustomer[name]=(byCustomer[name]??0)+(amount-paidAmt);count[name]=(count[name]??0)+1;}
+          widgets.add(metric(hi?'फॉलोअप योग्य ग्राहक':'Customers for follow-up',byCustomer.length.toString()));
+          for(final e in byCustomer.entries.toList()..sort((a,b)=>b.value.compareTo(a.value)))widgets.add(metric(e.key,'₹\${e.value.toStringAsFixed(0)}',note:'\${count[e.key]} \${hi?'बकाया इनवॉइस (7+ दिन)':'outstanding invoice(s), 7+ days'}'));
+          if(byCustomer.isEmpty)widgets.add(metric(hi?'अभी कोई 7+ दिन पुराना बकाया नहीं':'No 7+ day outstanding invoices','✓'));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'इनवॉइस बनने की तारीख से 7 दिन गिने गए हैं; यह केवल फॉलोअप सूची है।':'Age is calculated from invoice creation date; this is a follow-up list only.')));
+        } else if(kind=='cashday'){
+          final now=DateTime.now();bool today(Object? raw){final d=DateTime.tryParse(raw?.toString()??'');return d!=null&&d.year==now.year&&d.month==now.month&&d.day==now.day;}
+          final dayTx=transactions.where((r)=>today(r['created_at'])).toList();
+          final dayBuy=purchases.where((r)=>today(r['created_at'])).toList(),dayExp=expenses.where((r)=>today(r['created_at'])).toList();
+          double kindSum(String k)=>dayTx.where((r)=>(r['kind']??'').toString()==k).fold(0.0,(v,r)=>v+((r['amount'] as num?)?.toDouble()??0));
+          final sale=kindSum('sale'),received=kindSum('payment_in'),paidOut=kindSum('payment_out'),purchaseToday=total(dayBuy,'amount'),expenseToday=total(dayExp,'amount');
+          widgets.add(metric(hi?'आज की दर्ज बिक्री':'Sales recorded today','₹\${sale.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'आज प्राप्त पेमेंट':'Payments received today','₹\${received.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'आज किए पेमेंट':'Payments made today','₹\${paidOut.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'आज की खरीद':'Purchases today','₹\${purchaseToday.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'आज के खर्च':'Expenses today','₹\${expenseToday.toStringAsFixed(0)}'));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'यह रिकॉर्ड-आधारित सारांश है, बैंक बैलेंस या मिलान किया हुआ कैश बुक नहीं।':'Record-based summary, not a bank balance or reconciled cash book.')));
+        } else if(kind=='stockhealth'){
+          widgets.add(metric(hi?'कुल प्रोडक्ट':'Total products',products.length.toString()));
+          widgets.add(metric(hi?'शून्य स्टॉक':'Out of stock',zero.toString()));
+          widgets.add(metric(hi?'कम स्टॉक':'Low stock (≤5)',low.length.toString()));
+          widgets.add(metric(hi?'स्टॉक की अनुमानित कीमत':'Estimated stock value','₹\${stockValue.toStringAsFixed(0)}'));
+          for(final p in low){final q=(p['quantity'] as num?)?.toInt()??0;widgets.add(metric((p['name']??'').toString(),'$q',note:hi?'मौजूदा मात्रा':'Current quantity'));}
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'स्टॉक वैल्यू मौजूदा मात्रा × सेव बिक्री कीमत से अनुमानित है।':'Stock value is estimated as current quantity × saved product price.')));
+        } else if(kind=='collection'){
+          final paidTotal=total(invoices,'paid'),balance=invoices.fold(0.0,(v,r)=>v+(((r['amount'] as num?)?.toDouble()??0)-((r['paid'] as num?)?.toDouble()??0)));
+          final ratio=sales>0?(paidTotal/sales*100):0;
+          widgets.add(metric(hi?'कुल इनवॉइस राशि':'Total invoiced','₹\${sales.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'प्राप्त राशि':'Amount collected','₹\${paidTotal.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'बाकी राशि':'Outstanding','₹\${balance.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'कलेक्शन प्रतिशत':'Collection rate','\${ratio.toStringAsFixed(1)}%'));
+          widgets.add(metric(hi?'बकाया इनवॉइस':'Invoices with due',invoices.where((r)=>((r['amount'] as num?)?.toDouble()??0)>((r['paid'] as num?)?.toDouble()??0)).length.toString()));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'यह अनुपात सेव इनवॉइस में प्राप्त राशि ÷ कुल इनवॉइस राशि है।':'Calculated as paid amount ÷ total invoice amount from saved invoices.')));
         }
         return ListView(padding:const EdgeInsets.all(12),children:widgets);
       }));
@@ -4287,6 +4326,10 @@ void _showMore(bool hi) {
       (hi ? 'सप्लायर परफॉर्मेंस' : 'Supplier Performance Insights', hi ? 'खरीद और भुगतान का सप्लायर-वार सारांश' : 'Supplier-wise purchase and payment summary', Icons.assessment_outlined, const Color(0xFF16865A)),
       (hi ? 'परचेज प्लानिंग असिस्टेंट' : 'Purchase Planning Assistant', hi ? 'कम स्टॉक के आधार पर खरीद सुझाव' : 'Replenishment review based on low stock', Icons.shopping_bag_outlined, const Color(0xFF2563A6)),
       (hi ? 'बिजनेस परफॉर्मेंस डैशबोर्ड' : 'Business Performance Dashboard', hi ? 'बिक्री, खरीद, खर्च और बकाया सारांश' : 'Sales, purchases, expenses and dues summary', Icons.insights_outlined, const Color(0xFF7C3AED)),
+      (hi ? 'कस्टमर ड्यू फॉलोअप' : 'Customer Due Follow-up', hi ? '7 दिन से पुराने बकाया इनवॉइस' : 'Outstanding invoices older than 7 days', Icons.notifications_active_outlined, const Color(0xFFD18A18)),
+      (hi ? 'डेली कैश समरी' : 'Daily Cash Summary', hi ? 'आज की बिक्री, पेमेंट और खर्च' : 'Today’s sales, payments and expenses', Icons.point_of_sale_outlined, const Color(0xFF16865A)),
+      (hi ? 'स्टॉक हेल्थ डैशबोर्ड' : 'Stock Health Dashboard', hi ? 'कम स्टॉक और स्टॉक वैल्यू' : 'Low stock and estimated stock value', Icons.inventory_outlined, const Color(0xFF2563A6)),
+      (hi ? 'इनवॉइस कलेक्शन इनसाइट्स' : 'Invoice Collection Insights', hi ? 'प्राप्त और बाकी इनवॉइस राशि' : 'Collected and outstanding invoice amounts', Icons.account_balance_wallet_outlined, const Color(0xFF7C3AED)),
       (hi ? 'परचेज ऑर्डर मैनेजर' : 'Purchase Order Manager', hi ? 'सप्लायर को खरीद ऑर्डर और डिलीवरी ट्रैक करें' : 'Track supplier purchase orders and deliveries', Icons.receipt_long_outlined, const Color(0xFF2563A6)),
       (hi ? 'सप्लायर कोटेशन ट्रैकर' : 'Supplier Quotation Tracker', hi ? 'अलग-अलग सप्लायर की कीमत और शर्तें रिकॉर्ड करें' : 'Record supplier quotes, prices and terms', Icons.compare_arrows_rounded, const Color(0xFF16865A)),
       (hi ? 'सेल्स लीड और CRM' : 'Sales Leads & CRM', hi ? 'नए ग्राहक और फॉलोअप की स्थिति मैनेज करें' : 'Manage prospects and follow-up status', Icons.person_search_outlined, const Color(0xFF7C3AED)),
@@ -4467,6 +4510,14 @@ void _showMore(bool hi) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'planning')));
                            } else if (name == (hi ? 'बिजनेस परफॉर्मेंस डैशबोर्ड' : 'Business Performance Dashboard')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'performance')));
+                           } else if (name == (hi ? 'कस्टमर ड्यू फॉलोअप' : 'Customer Due Follow-up')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'followup')));
+                           } else if (name == (hi ? 'डेली कैश समरी' : 'Daily Cash Summary')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'cashday')));
+                           } else if (name == (hi ? 'स्टॉक हेल्थ डैशबोर्ड' : 'Stock Health Dashboard')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'stockhealth')));
+                           } else if (name == (hi ? 'इनवॉइस कलेक्शन इनसाइट्स' : 'Invoice Collection Insights')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'collection')));
                            } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CloudSyncScreen(hindi: hi)));
                           } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
