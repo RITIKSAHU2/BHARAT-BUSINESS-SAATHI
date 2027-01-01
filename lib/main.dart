@@ -2957,7 +2957,7 @@ class _BusinessReportsScreenState extends State<BusinessReportsScreen> {
           final invoices = invoicesAll.where((r) => inPeriod(r['created_at'])).toList();
           final totals = <String,double>{
             'sales': sum(tx.where((r) => r['kind'] == 'sale').toList(), 'amount'),
-            'payments': sum(tx.where((r) => r['kind'] == 'payment').toList(), 'amount'),
+            'payments': sum(tx.where((r) => r['kind'] == 'payment_in').toList(), 'amount'),
             'purchases': sum(purchases, 'amount'),
             'expenses': sum(expenses, 'amount'),
             'billed': sum(invoices, 'amount'),
@@ -3147,8 +3147,8 @@ class CashFlowAnalysisScreen extends StatelessWidget {
       final now=DateTime.now();
       bool month(Object? v){final d=DateTime.tryParse(v?.toString()??'');return d!=null&&d.year==now.year&&d.month==now.month;}
       double sum(List<Map<String,Object?>> rows,String field,String date)=>rows.where((r)=>month(r[date])).fold<double>(0,(a,r)=>a+((r[field] as num?)?.toDouble()??0));
-      final incoming=tx.where((r)=>r['kind']=='received'&&month(r['created_at'])).fold<double>(0,(a,r)=>a+((r['amount'] as num?)?.toDouble()??0));
-      final outgoing=tx.where((r)=>r['kind']!='received'&&month(r['created_at'])).fold<double>(0,(a,r)=>a+((r['amount'] as num?)?.toDouble()??0))+sum(expenses,'amount','created_at')+sum(purchases,'amount','created_at')+sum(salaries,'amount','paid_at');
+      final incoming=tx.where((r)=>r['kind']=='payment_in'&&month(r['created_at'])).fold<double>(0,(a,r)=>a+((r['amount'] as num?)?.toDouble()??0));
+      final outgoing=tx.where((r)=>r['kind']=='payment_out'&&month(r['created_at'])).fold<double>(0,(a,r)=>a+((r['amount'] as num?)?.toDouble()??0))+sum(expenses,'amount','created_at')+sum(purchases,'amount','created_at')+sum(salaries,'amount','paid_at');
       Widget metric(String title,double value,Color color,IconData icon)=>Card(child:ListTile(leading:Icon(icon,color:color),title:Text(title),trailing:Text('₹'+value.toStringAsFixed(2),style:TextStyle(fontWeight:FontWeight.w900,color:color))));
       return ListView(padding:const EdgeInsets.all(14),children:[Card(child:ListTile(title:Text(hindi?'इस महीने का दर्ज कैश फ्लो':'Recorded cash flow this month',style:const TextStyle(fontWeight:FontWeight.w800)))),metric(hindi?'प्राप्त पेमेंट':'Incoming payments',incoming,const Color(0xFF16865A),Icons.south_west),metric(hindi?'खर्च और भुगतान':'Outgoing payments',outgoing,const Color(0xFFD97706),Icons.north_east),metric(hindi?'अनुमानित नेट कैश फ्लो':'Estimated net cash flow',incoming-outgoing,incoming>=outgoing?const Color(0xFF16865A):Colors.red,Icons.account_balance_wallet_outlined),Text(hindi?'केवल ऐप में दर्ज लेन-देन, खरीद, खर्च और सैलरी शामिल हैं। यह बैंक बैलेंस नहीं है।':'Includes only recorded transactions, purchases, expenses and salaries. This is not a bank balance.',style:const TextStyle(fontSize:11,color:Color(0xFF718096)))]);
     }));
