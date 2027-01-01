@@ -56,7 +56,7 @@ class BusinessDatabase {
     }
   }
 
-  Future<Database> _openBusinessFile(String path) => openDatabase(path, version: 15,
+  Future<Database> _openBusinessFile(String path) => openDatabase(path, version: 16,
     onCreate: (db, version) async {
         await db.execute('CREATE TABLE businesses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, business_type TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, balance REAL NOT NULL DEFAULT 0)');
@@ -78,6 +78,7 @@ class BusinessDatabase {
         await db.execute('CREATE TABLE ledger_accounts (code TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL)');
         await db.execute('CREATE TABLE journal_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, memo TEXT NOT NULL, reference TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE journal_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, account_code TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0)');
+        await db.execute('CREATE TABLE business_records (id INTEGER PRIMARY KEY AUTOINCREMENT, record_type TEXT NOT NULL, title TEXT NOT NULL, detail TEXT, extra TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL)');
     },
     onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -112,6 +113,7 @@ class BusinessDatabase {
           await db.execute('CREATE TABLE IF NOT EXISTS journal_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, memo TEXT NOT NULL, reference TEXT, created_at TEXT NOT NULL)');
           await db.execute('CREATE TABLE IF NOT EXISTS journal_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, account_code TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0)');
         }
+        if (oldVersion < 16) await db.execute('CREATE TABLE IF NOT EXISTS business_records (id INTEGER PRIMARY KEY AUTOINCREMENT, record_type TEXT NOT NULL, title TEXT NOT NULL, detail TEXT, extra TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL)');
     });
 
 
@@ -153,6 +155,11 @@ class BusinessDatabase {
     await ensureAccountingAccounts();
     return _database!.rawQuery('SELECT a.code,a.name,a.type,COALESCE(SUM(l.debit),0) AS debit_total,COALESCE(SUM(l.credit),0) AS credit_total FROM ledger_accounts a LEFT JOIN journal_lines l ON l.account_code=a.code GROUP BY a.code,a.name,a.type ORDER BY a.code');
   }
+
+  Future<List<Map<String,Object?>>> getBusinessRecords(String type) => _database!.query('business_records', where:'record_type = ?', whereArgs:[type], orderBy:'created_at DESC');
+  Future<int> addBusinessRecord({required String type,required String title,String detail='',String extra='',required String status}) => _database!.insert('business_records',{'record_type':type,'title':title.trim(),'detail':detail.trim(),'extra':extra.trim(),'status':status,'created_at':DateTime.now().toIso8601String()});
+  Future<int> updateBusinessRecordStatus(int id,String status) => _database!.update('business_records',{'status':status},where:'id = ?',whereArgs:[id]);
+  Future<int> deleteBusinessRecord(int id) => _database!.delete('business_records',where:'id = ?',whereArgs:[id]);
 
   Future<List<Map<String, Object?>>> getManagedBusinesses() async =>
       _registry!.query('managed_businesses', orderBy: 'created_at ASC');
@@ -325,7 +332,7 @@ class BusinessDatabase {
   Future<int> updateEmployee(int id, String name, String role, String phone, double salary) => _database!.update('employees', {'name': name.trim(), 'role': role.trim(), 'phone': phone.trim(), 'monthly_salary': salary}, where: 'id = ?', whereArgs: [id]);
   Future<int> deleteEmployee(int id) => _database!.delete('employees', where: 'id = ?', whereArgs: [id]);
   Future<List<Map<String, Object?>>> getAttendance() => _database!.query('attendance', orderBy: 'day DESC');
-  static const List<String> backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders','competitor_observations','ledger_accounts','journal_entries','journal_lines'];
+  static const List<String> backupTables = ['businesses','customers','transactions','transaction_audit','products','stock_movements','suppliers','purchases','expenses','employees','salary_records','attendance','business_profile','invoices','supplier_payments','purchase_orders','competitor_observations','ledger_accounts','journal_entries','journal_lines','business_records'];
   Future<String> exportBackupJson() async {
     final data = <String, dynamic>{'app':'Bharat Business Saathi','format_version':1,'created_at':DateTime.now().toIso8601String(),'tables':<String,dynamic>{}};
     final tables = data['tables'] as Map<String,dynamic>;
@@ -3558,6 +3565,55 @@ class GstReadinessScreen extends StatelessWidget {
  }));
 }
 
+class BusinessRecordsScreen extends StatefulWidget {
+  final bool hindi; final String type;
+  const BusinessRecordsScreen({super.key,required this.hindi,required this.type});
+  @override State<BusinessRecordsScreen> createState()=>_BusinessRecordsScreenState();
+}
+class _BusinessRecordsScreenState extends State<BusinessRecordsScreen> {
+  final title=TextEditingController(),detail=TextEditingController(),extra=TextEditingController();
+  bool saving=false;
+  String get kind=>widget.type;
+  String get heading=>kind=='task'?(widget.hindi?'बिजनेस टास्क मैनेजर':'Business Task Manager'):kind=='appointment'?(widget.hindi?'सर्विस और अपॉइंटमेंट':'Service & Appointment Manager'):kind=='document'?(widget.hindi?'बिजनेस डॉक्यूमेंट वॉल्ट':'Business Document Vault'):(widget.hindi?'वारंटी और आफ्टर-सेल्स':'Warranty & After-Sales');
+  String get hint1=>kind=='task'?(widget.hindi?'काम का नाम':'Task name'):kind=='appointment'?(widget.hindi?'ग्राहक का नाम':'Customer name'):kind=='document'?(widget.hindi?'दस्तावेज का नाम':'Document name'):(widget.hindi?'प्रोडक्ट का नाम':'Product name');
+  String get hint2=>kind=='task'?(widget.hindi?'प्राथमिकता: High / Medium / Low':'Priority: High / Medium / Low'):kind=='appointment'?(widget.hindi?'सर्विस का नाम':'Service name'):kind=='document'?(widget.hindi?'दस्तावेज का प्रकार':'Document type'):(widget.hindi?'ग्राहक का नाम':'Customer name');
+  String get hint3=>kind=='task'?(widget.hindi?'डेडलाइन (YYYY-MM-DD)':'Deadline (YYYY-MM-DD)'):kind=='appointment'?(widget.hindi?'बुकिंग तारीख और समय':'Booking date and time'):(kind=='document'?(widget.hindi?'रेफरेंस / नोट':'Reference / note'):(widget.hindi?'वारंटी समाप्ति तारीख':'Warranty expiry date'));
+  String get defaultStatus=>kind=='task'?'Pending':kind=='appointment'?'Booked':kind=='document'?'Saved':'Active';
+  List<String> get statuses=>kind=='task'?['Pending','In Progress','Completed']:kind=='appointment'?['Booked','In Service','Completed','Cancelled']:kind=='document'?['Saved','Needs Update']:['Active','Service Due','Expired'];
+  @override void dispose(){title.dispose();detail.dispose();extra.dispose();super.dispose();}
+  Future<void> add() async {
+    if(title.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'पहला विवरण भरें।':'Enter the main name first.')));return;}
+    setState(()=>saving=true);
+    try{await BusinessDatabase.instance.addBusinessRecord(type:kind,title:title.text,detail:detail.text,extra:extra.text,status:defaultStatus);title.clear();detail.clear();extra.clear();if(mounted)setState((){});}
+    finally{if(mounted)setState(()=>saving=false);}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(heading)),body:FutureBuilder<List<Map<String,Object?>>>(future:BusinessDatabase.instance.getBusinessRecords(kind),builder:(context,s){
+    if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+    if(s.hasError||!s.hasData)return Center(child:Text(widget.hindi?'रिकॉर्ड लोड नहीं हुए':'Could not load records'));
+    final rows=s.data!;
+    return ListView(padding:const EdgeInsets.all(14),children:[
+      Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text(widget.hindi?'नया रिकॉर्ड जोड़ें':'Add new record',style:Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height:10),
+        TextField(controller:title,decoration:InputDecoration(labelText:hint1,border:const OutlineInputBorder())),
+        const SizedBox(height:8),TextField(controller:detail,decoration:InputDecoration(labelText:hint2,border:const OutlineInputBorder())),
+        const SizedBox(height:8),TextField(controller:extra,decoration:InputDecoration(labelText:hint3,border:const OutlineInputBorder())),
+        const SizedBox(height:10),FilledButton.icon(onPressed:saving?null:add,icon:const Icon(Icons.add),label:Text(widget.hindi?'सेव करें':'Save record')),
+      ]))),
+      _InsightTile(label:widget.hindi?'कुल रिकॉर्ड':'Total records',value:'${rows.length}',icon:Icons.folder_open_outlined),
+      if(rows.isEmpty)Padding(padding:const EdgeInsets.all(18),child:Text(widget.hindi?'अभी कोई रिकॉर्ड नहीं है।':'No records yet.')),
+      ...rows.map((r)=>Card(child:ListTile(
+        leading:Icon(kind=='task'?Icons.task_alt:kind=='appointment'?Icons.event_available_outlined:kind=='document'?Icons.folder_outlined:Icons.verified_outlined,color:const Color(0xFF1769C2)),
+        title:Text((r['title']??'').toString()),
+        subtitle:Text(['${r['detail']??''}','${r['extra']??''}','${r['status']??''}'].where((v)=>v.trim().isNotEmpty).join(' • ')),
+        isThreeLine:true,
+        trailing:PopupMenuButton<String>(onSelected:(v)async{if(v=='delete'){await BusinessDatabase.instance.deleteBusinessRecord((r['id'] as num).toInt());}else{final next=statuses[(statuses.indexOf((r['status']??'').toString())+1)%statuses.length];await BusinessDatabase.instance.updateBusinessRecordStatus((r['id'] as num).toInt(),next);}if(mounted)setState((){});},itemBuilder:(_)=>[PopupMenuItem(value:'status',child:Text(widget.hindi?'स्थिति बदलें':'Change status')),PopupMenuItem(value:'delete',child:Text(widget.hindi?'हटाएँ':'Delete'))]),
+      ))),
+      if(kind=='document')Padding(padding:const EdgeInsets.all(8),child:Text(widget.hindi?'यहाँ दस्तावेज का नाम और रेफरेंस सेव होता है; फाइल अपलोड अभी शामिल नहीं है।':'This stores document names and references; file upload is not included yet.',style:const TextStyle(fontSize:11,color:Colors.grey))),
+    ]);
+  }));
+}
+
 class CompetitorMarketInsightsScreen extends StatefulWidget {
   final bool hindi;
   const CompetitorMarketInsightsScreen({super.key, required this.hindi});
@@ -3936,7 +3992,11 @@ void _showMore(bool hi) {
        (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights', hi ? 'बार-बार खरीदने वाले ग्राहक पहचानें' : 'Identify repeat and high-value customers', Icons.loyalty_outlined, const Color(0xFF16865A)),
        (hi ? 'ग्राहक सेगमेंट' : 'Customer Segments', hi ? 'ग्राहकों को समूहों में बाँटें' : 'Group customers by invoice activity', Icons.groups_2_outlined, const Color(0xFF0F8294)),
        (hi ? 'GST रिकॉर्ड तैयारी चेक' : 'GST Record Readiness Check', hi ? 'प्रोफाइल और इनवॉइस रिकॉर्ड जाँचें' : 'Check profile and invoice completeness', Icons.fact_check_outlined, const Color(0xFFD97706)),
-       (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'बिजनेस डेटा का क्लाउड बैकअप और रीस्टोर' : 'Back up and restore business data in the cloud', Icons.cloud_sync_outlined, const Color(0xFF2563A6)),
+       (hi ? 'बिजनेस टास्क मैनेजर' : 'Business Task Manager', hi ? 'काम और डेडलाइन ट्रैक करें' : 'Track tasks, priorities and deadlines', Icons.task_alt, const Color(0xFF2563A6)),
+      (hi ? 'सर्विस और अपॉइंटमेंट' : 'Service & Appointment Manager', hi ? 'ग्राहक बुकिंग और सर्विस स्थिति' : 'Customer bookings and service status', Icons.event_available_outlined, const Color(0xFF16865A)),
+      (hi ? 'बिजनेस डॉक्यूमेंट वॉल्ट' : 'Business Document Vault', hi ? 'दस्तावेज नाम और रेफरेंस सेव करें' : 'Save document names and references', Icons.folder_outlined, const Color(0xFF7C3AED)),
+      (hi ? 'वारंटी और आफ्टर-सेल्स' : 'Warranty & After-Sales', hi ? 'वारंटी और सर्विस फॉलोअप ट्रैक करें' : 'Track warranties and service follow-ups', Icons.verified_outlined, const Color(0xFFD18A18)),
+      (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'बिजनेस डेटा का क्लाउड बैकअप और रीस्टोर' : 'Back up and restore business data in the cloud', Icons.cloud_sync_outlined, const Color(0xFF2563A6)),
 (hi ? 'मेरे बिजनेस' : 'My Businesses', hi ? 'अलग-अलग कारोबार मैनेज करें' : 'Manage separate businesses', Icons.store_mall_directory_outlined, const Color(0xFF1769C2)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
       (hi ? 'ग्राहक लेजर' : 'Customer Ledger', hi ? 'ग्राहक के बिल और बकाया' : 'Customer bills and outstanding balance', Icons.menu_book_outlined, const Color(0xFF16865A)),
@@ -4067,6 +4127,14 @@ void _showMore(bool hi) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerSegmentsScreen(hindi: hi)));
                            } else if (name == (hi ? 'GST रिकॉर्ड तैयारी चेक' : 'GST Record Readiness Check')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => GstReadinessScreen(hindi: hi)));
+                           } else if (name == (hi ? 'बिजनेस टास्क मैनेजर' : 'Business Task Manager')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BusinessRecordsScreen(hindi: hi, type: 'task')));
+                           } else if (name == (hi ? 'सर्विस और अपॉइंटमेंट' : 'Service & Appointment Manager')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BusinessRecordsScreen(hindi: hi, type: 'appointment')));
+                           } else if (name == (hi ? 'बिजनेस डॉक्यूमेंट वॉल्ट' : 'Business Document Vault')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BusinessRecordsScreen(hindi: hi, type: 'document')));
+                           } else if (name == (hi ? 'वारंटी और आफ्टर-सेल्स' : 'Warranty & After-Sales')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BusinessRecordsScreen(hindi: hi, type: 'warranty')));
                            } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CloudSyncScreen(hindi: hi)));
                           } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
