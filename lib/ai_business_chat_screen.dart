@@ -13,7 +13,7 @@ class _GenerativeBusinessChatScreenState extends State<GenerativeBusinessChatScr
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final List<_BusinessChatMessage> _messages = [];
-  late final ChatSession _chat;
+  late ChatSession _chat;
   bool _sending = false;
 
   @override
