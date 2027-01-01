@@ -3181,32 +3181,32 @@ class BusinessAssistantScreen extends StatelessWidget {
         if (zeroStock > 0) {
           actions.add(Card(child: ListTile(
             leading: const Icon(Icons.error_outline, color: Colors.red),
-            title: Text(hindi ? '\${zeroStock} प्रोडक्ट का स्टॉक खत्म है' : '\${zeroStock} products are out of stock'),
+            title: Text(hindi ? '${zeroStock} प्रोडक्ट का स्टॉक खत्म है' : '${zeroStock} products are out of stock'),
             subtitle: Text(hindi ? 'बिक्री प्रभावित होने से पहले स्टॉक रिकॉर्ड और खरीद की जरूरत जाँचें।' : 'Check stock records and replenishment needs before sales are affected.'),
           )));
         }
         if (lowProducts.isNotEmpty) {
           actions.add(Card(child: ExpansionTile(
             leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFFD97706)),
-            title: Text(hindi ? 'कम स्टॉक वाले प्रोडक्ट (\${lowProducts.length})' : 'Low-stock products (\${lowProducts.length})'),
+            title: Text(hindi ? 'कम स्टॉक वाले प्रोडक्ट (${lowProducts.length})' : 'Low-stock products (${lowProducts.length})'),
             subtitle: Text(hindi ? '5 या उससे कम मात्रा' : 'Quantity of 5 or less'),
             children: lowProducts.take(12).map((p) => ListTile(
               dense: true,
               title: Text((p['name'] ?? (hindi ? 'बिना नाम का प्रोडक्ट' : 'Unnamed product')).toString()),
-              trailing: Text('\${(p['quantity'] as num?)?.toInt() ?? 0}'),
+              trailing: Text('${(p['quantity'] as num?)?.toInt() ?? 0}'),
             )).toList(),
           )));
         }
         if (due > 0) {
           actions.add(Card(child: ExpansionTile(
             leading: const Icon(Icons.account_balance_wallet_outlined, color: Color(0xFF16865A)),
-            title: Text(hindi ? 'ग्राहकों से ₹\${due.toStringAsFixed(0)} लेना बाकी' : '₹\${due.toStringAsFixed(0)} customer dues'),
-            subtitle: Text(hindi ? '\${dueInvoices.length} इनवॉइस में भुगतान बाकी है' : '\${dueInvoices.length} invoices have pending payments'),
+            title: Text(hindi ? 'ग्राहकों से ₹${due.toStringAsFixed(0)} लेना बाकी' : '₹${due.toStringAsFixed(0)} customer dues'),
+            subtitle: Text(hindi ? '${dueInvoices.length} इनवॉइस में भुगतान बाकी है' : '${dueInvoices.length} invoices have pending payments'),
             children: dueInvoices.take(12).map((r) => ListTile(
               dense: true,
               title: Text((r['customer'] ?? (hindi ? 'ग्राहक का नाम नहीं' : 'Customer not named')).toString()),
               subtitle: Text((r['invoice_no'] ?? '').toString()),
-              trailing: Text('₹\${(amount(r, 'amount') - amount(r, 'paid')).clamp(0, double.infinity).toStringAsFixed(0)}'),
+              trailing: Text('₹${(amount(r, 'amount') - amount(r, 'paid')).clamp(0, double.infinity).toStringAsFixed(0)}'),
             )).toList(),
           )));
         }
@@ -3214,7 +3214,7 @@ class BusinessAssistantScreen extends StatelessWidget {
           actions.add(Card(child: ListTile(
             leading: const Icon(Icons.schedule, color: Color(0xFFB45309)),
             title: Text(hindi ? '7 दिन या पुराने बकाया' : 'Dues aged 7 days or more'),
-            subtitle: Text(hindi ? '\${oldDues.length} इनवॉइस में ₹\${oldDueAmount.toStringAsFixed(0)} बाकी हैं। रिकॉर्ड देखकर विनम्र फॉलो-अप करें।' : '₹\${oldDueAmount.toStringAsFixed(0)} across \${oldDues.length} invoices. Review records and follow up politely.'),
+            subtitle: Text(hindi ? '${oldDues.length} इनवॉइस में ₹${oldDueAmount.toStringAsFixed(0)} बाकी हैं। रिकॉर्ड देखकर विनम्र फॉलो-अप करें।' : '₹${oldDueAmount.toStringAsFixed(0)} across ${oldDues.length} invoices. Review records and follow up politely.'),
           )));
         }
         if (sales > 0 && expense > sales) {
@@ -3264,16 +3264,23 @@ class BusinessAssistantScreen extends StatelessWidget {
                 ]),
               ),
             ),
+            Card(child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.chat_bubble_outline)),
+              title: Text(hindi ? 'अपने बिजनेस से सवाल पूछें' : 'Ask your business a question'),
+              subtitle: Text(hindi ? 'आज की बिक्री, खर्च, खरीद और बकाया पूछें' : 'Ask about today’s sales, expenses, purchases and dues'),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessDataChatScreen(hindi: hindi))),
+            )),
             const SizedBox(height: 8),
             Text(hindi ? 'बिजनेस का सार' : 'Business snapshot',
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             Row(children: [
-              metric(hindi ? 'कुल दर्ज बिक्री' : 'Recorded sales', '₹\${sales.toStringAsFixed(0)}', Icons.trending_up, const Color(0xFF1769C2)),
-              metric(hindi ? 'कुल दर्ज खर्च' : 'Recorded expenses', '₹\${expense.toStringAsFixed(0)}', Icons.receipt_long_outlined, const Color(0xFFD97706)),
+              metric(hindi ? 'कुल दर्ज बिक्री' : 'Recorded sales', '₹${sales.toStringAsFixed(0)}', Icons.trending_up, const Color(0xFF1769C2)),
+              metric(hindi ? 'कुल दर्ज खर्च' : 'Recorded expenses', '₹${expense.toStringAsFixed(0)}', Icons.receipt_long_outlined, const Color(0xFFD97706)),
             ]),
             Row(children: [
-              metric(hindi ? 'कुल खरीद' : 'Recorded purchases', '₹\${purchase.toStringAsFixed(0)}', Icons.shopping_bag_outlined, const Color(0xFF7C3AED)),
-              metric(hindi ? 'पिछले 7 दिन की बिक्री' : 'Sales in last 7 days', '₹\${last7Sales.toStringAsFixed(0)}', Icons.calendar_month_outlined, const Color(0xFF16865A)),
+              metric(hindi ? 'कुल खरीद' : 'Recorded purchases', '₹${purchase.toStringAsFixed(0)}', Icons.shopping_bag_outlined, const Color(0xFF7C3AED)),
+              metric(hindi ? 'पिछले 7 दिन की बिक्री' : 'Sales in last 7 days', '₹${last7Sales.toStringAsFixed(0)}', Icons.calendar_month_outlined, const Color(0xFF16865A)),
             ]),
             const SizedBox(height: 10),
             Text(hindi ? 'आज के काम की प्राथमिकता' : 'Recommended priorities',
@@ -3290,6 +3297,162 @@ class BusinessAssistantScreen extends StatelessWidget {
         );
       },
     ),
+  );
+}
+
+class BusinessDataChatScreen extends StatefulWidget {
+  final bool hindi;
+  const BusinessDataChatScreen({super.key, required this.hindi});
+  @override
+  State<BusinessDataChatScreen> createState() => _BusinessDataChatScreenState();
+}
+
+class _BusinessDataChatScreenState extends State<BusinessDataChatScreen> {
+  final controller = TextEditingController();
+  final messages = <Map<String, String>>[];
+  bool loading = false;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> send() async {
+    final question = controller.text.trim();
+    if (question.isEmpty || loading) return;
+    setState(() {
+      messages.add({'role': 'user', 'text': question});
+      loading = true;
+    });
+    controller.clear();
+    try {
+      final answer = await answerQuestion(question);
+      if (!mounted) return;
+      setState(() {
+        messages.add({'role': 'assistant', 'text': answer});
+        loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        messages.add({'role': 'assistant', 'text': widget.hindi ? 'डेटा पढ़ने में समस्या हुई। कृपया दोबारा कोशिश करें।' : 'I could not read the records. Please try again.'});
+        loading = false;
+      });
+    }
+  }
+
+  Future<String> answerQuestion(String question) async {
+    final db = BusinessDatabase.instance;
+    final data = await Future.wait([
+      db.getTransactions(), db.getExpenses(), db.getPurchases(),
+      db.getInvoices(), db.getProducts(), db.getCustomers(),
+    ]);
+    final tx = (data[0] as List).cast<Map<String, Object?>>();
+    final expenses = (data[1] as List).cast<Map<String, Object?>>();
+    final purchases = (data[2] as List).cast<Map<String, Object?>>();
+    final invoices = (data[3] as List).cast<Map<String, Object?>>();
+    final products = (data[4] as List).cast<Map<String, Object?>>();
+    final customers = (data[5] as List).cast<Map<String, Object?>>();
+    final q = question.toLowerCase();
+    final now = DateTime.now();
+    final today = q.contains('आज') || q.contains('today') || q.contains('aaj');
+    final month = q.contains('महीने') || q.contains('इस माह') || q.contains('month') || q.contains('mahine');
+    bool inPeriod(Object? raw) {
+      final d = DateTime.tryParse(raw?.toString() ?? '');
+      if (d == null) return false;
+      if (today) return d.year == now.year && d.month == now.month && d.day == now.day;
+      if (month) return d.year == now.year && d.month == now.month;
+      return true;
+    }
+    double amount(Map<String, Object?> row, String key) => (row[key] as num?)?.toDouble() ?? 0;
+    double sum(List<Map<String, Object?>> rows, String key) =>
+        rows.where((r) => inPeriod(r['created_at'] ?? r['paid_at']))
+          .fold<double>(0, (v, r) => v + amount(r, key));
+    final period = today ? (widget.hindi ? 'आज' : 'today') : month ? (widget.hindi ? 'इस महीने' : 'this month') : (widget.hindi ? 'कुल रिकॉर्ड में' : 'across all records');
+    final sales = tx.where((r) => r['kind'] == 'sale' && inPeriod(r['created_at']))
+      .fold<double>(0, (v, r) => v + amount(r, 'amount'));
+    final expense = sum(expenses, 'amount');
+    final purchase = sum(purchases, 'amount');
+    final dueRows = invoices.where((r) => inPeriod(r['created_at']) && amount(r, 'amount') > amount(r, 'paid')).toList();
+    final due = dueRows.fold<double>(0, (v, r) => v + (amount(r, 'amount') - amount(r, 'paid')).clamp(0, double.infinity).toDouble());
+    final money = (double n) => '₹${n.toStringAsFixed(2)}';
+    final asksSales = q.contains('बिक') || q.contains('sale') || q.contains('sales') || q.contains('bika') || q.contains('बिक्री');
+    final asksExpense = q.contains('खर्च') || q.contains('expense') || q.contains('spend') || q.contains('kharch');
+    final asksPurchase = q.contains('खरीद') || q.contains('purchase') || q.contains('kharid');
+    final asksDue = q.contains('बाकी') || q.contains('बकाया') || q.contains('उधार') || q.contains('due') || q.contains('pending') || q.contains('baaki');
+    final asksStock = q.contains('स्टॉक') || q.contains('सामान') || q.contains('stock') || q.contains('product');
+    final asksCustomer = q.contains('ग्राहक') || q.contains('customer');
+    if (asksSales) return widget.hindi ? '$period दर्ज बिक्री: ${money(sales)}। यह बिक्री एंट्री का कुल है।' : 'Recorded sales $period: ${money(sales)}. This is the total of saved sale entries.';
+    if (asksExpense) return widget.hindi ? '$period दर्ज खर्च: ${money(expense)}।' : 'Recorded expenses $period: ${money(expense)}.';
+    if (asksPurchase) return widget.hindi ? '$period दर्ज खरीद: ${money(purchase)}।' : 'Recorded purchases $period: ${money(purchase)}.';
+    if (asksDue) return widget.hindi ? '$period चुने गए इनवॉइस में बाकी भुगतान ${money(due)} है (${dueRows.length} इनवॉइस)।' : 'Outstanding amount in invoices $period: ${money(due)} (${dueRows.length} invoices).';
+    if (asksStock) {
+      final low = products.where((r) => ((r['quantity'] as num?)?.toInt() ?? 0) <= 5).length;
+      final out = products.where((r) => ((r['quantity'] as num?)?.toInt() ?? 0) <= 0).length;
+      return widget.hindi ? 'कुल ${products.length} प्रोडक्ट दर्ज हैं। $low का स्टॉक 5 या कम है और $out का स्टॉक खत्म है।' : '${products.length} products are recorded. $low have stock of 5 or less; $out are out of stock.';
+    }
+    if (asksCustomer) return widget.hindi ? 'ऐप में कुल ${customers.length} ग्राहक दर्ज हैं।' : 'There are ${customers.length} customers saved in the app.';
+    return widget.hindi
+      ? '$period का सार:\n• बिक्री: ${money(sales)}\n• खर्च: ${money(expense)}\n• खरीद: ${money(purchase)}\n• इनवॉइस बकाया: ${money(due)}\n• ग्राहक: ${customers.length}\n• प्रोडक्ट: ${products.length}\n\nतुम बिक्री, खर्च, खरीद, बकाया, ग्राहक या स्टॉक के बारे में अलग से भी पूछ सकते हो।'
+      : 'Summary $period:\n• Sales: ${money(sales)}\n• Expenses: ${money(expense)}\n• Purchases: ${money(purchase)}\n• Invoice dues: ${money(due)}\n• Customers: ${customers.length}\n• Products: ${products.length}\n\nYou can also ask separately about sales, expenses, purchases, dues, customers or stock.';
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.hindi ? 'बिजनेस से पूछें' : 'Ask Your Business')),
+    body: Column(children: [
+      Expanded(child: messages.isEmpty
+        ? Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.forum_outlined, size: 48, color: Color(0xFF1769C2)),
+              const SizedBox(height: 12),
+              Text(widget.hindi ? 'अपने बिजनेस के रिकॉर्ड के बारे में पूछें' : 'Ask about your saved business records', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              Text(widget.hindi ? 'उदाहरण: आज कितना बिका? आज कितना खर्च हुआ? कितना पैसा बाकी है?' : 'Examples: How much did I sell today? What were today’s expenses? How much is still due?', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+            ]),
+          ))
+        : ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: messages.length + (loading ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index >= messages.length) return const ListTile(leading: CircularProgressIndicator(), title: Text('...'));
+              final m = messages[index];
+              final user = m['role'] == 'user';
+              return Align(
+                alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .84),
+                  margin: const EdgeInsets.symmetric(vertical: 5),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: user ? const Color(0xFF1769C2) : Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(m['text'] ?? '', style: TextStyle(color: user ? Colors.white : null)),
+                ),
+              );
+            },
+          )),
+      SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+        child: Row(children: [
+          Expanded(child: TextField(
+            controller: controller,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => send(),
+            decoration: InputDecoration(
+              hintText: widget.hindi ? 'अपना सवाल लिखें...' : 'Ask a question...',
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            ),
+          )),
+          const SizedBox(width: 8),
+          IconButton.filled(onPressed: loading ? null : send, icon: const Icon(Icons.send_rounded)),
+        ]),
+      )),
+    ]),
   );
 }
 
