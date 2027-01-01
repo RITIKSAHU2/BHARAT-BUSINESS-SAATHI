@@ -4116,7 +4116,7 @@ class AiSalesPatternScreen extends StatelessWidget {
       final total=days.fold<double>(0,(a,b)=>a+b);
       return ListView(padding:const EdgeInsets.all(14),children:[
         _InsightTile(label:hindi?'कुल दर्ज बिक्री':'Total recorded sales',value:_aiMoney(total),icon:Icons.show_chart),
-        _AiInsightCard(title:hindi?'सबसे अधिक बिक्री वाला दिन':'Highest recorded sales day',detail:total<=0?(hindi?'अभी बिक्री रिकॉर्ड नहीं है।':'No sales are recorded yet.'):(hindi?hi[maxDay]+' • '+_aiMoney(days[maxDay]):en[maxDay]+' • '+_aiMoney(days[maxDay]),icon:Icons.trending_up,color:const Color(0xFF16865A)),
+        _AiInsightCard(title:hindi?'सबसे अधिक बिक्री वाला दिन':'Highest recorded sales day',detail:total<=0?(hindi?'अभी बिक्री रिकॉर्ड नहीं है।':'No sales are recorded yet.'):(hindi?hi[maxDay]+' • '+_aiMoney(days[maxDay]):en[maxDay]+' • '+_aiMoney(days[maxDay])),icon:Icons.trending_up,color:const Color(0xFF16865A)),
         if(minDay>=0&&total>0)_AiInsightCard(title:hindi?'सबसे कम बिक्री वाला सक्रिय दिन':'Lowest active sales day',detail:(hindi?hi[minDay]:en[minDay])+' • '+_aiMoney(days[minDay]),icon:Icons.trending_down),
         Text(hindi?'सप्ताह के दिन अनुसार बिक्री':'Sales by weekday',style:Theme.of(context).textTheme.titleMedium),
         ...List.generate(7,(i)=>Card(child:ListTile(title:Text(hindi?hi[i]:en[i]),subtitle:Text(counts[i].toString()+(hindi?' बिक्री एंट्री':' sale entries')),trailing:Text(_aiMoney(days[i]),style:const TextStyle(fontWeight:FontWeight.bold))))),
