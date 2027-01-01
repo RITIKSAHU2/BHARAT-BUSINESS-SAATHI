@@ -4175,6 +4175,14 @@ class BusinessSettingsHubScreen extends StatelessWidget {
   }
 }
 
+class DashboardScreen extends StatefulWidget {
+  final bool hindi;
+  const DashboardScreen({super.key, required this.hindi});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
 class _DashboardScreenState extends State<DashboardScreen> {
   int tab = 0;
   final Color blue = const Color(0xFF1769C2);
