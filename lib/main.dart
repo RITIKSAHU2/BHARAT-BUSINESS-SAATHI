@@ -4027,6 +4027,83 @@ class AiStockReorderScreen extends StatelessWidget {
 
 
 
+
+class GstSummaryScreen extends StatefulWidget {
+  final bool hindi;
+  const GstSummaryScreen({super.key, required this.hindi});
+  @override
+  State<GstSummaryScreen> createState() => _GstSummaryScreenState();
+}
+
+class _GstSummaryScreenState extends State<GstSummaryScreen> {
+  String selectedMonth = 'ALL';
+  String monthKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}';
+  String monthLabel(String key) {
+    if (key == 'ALL') return widget.hindi ? 'सभी महीने' : 'All months';
+    final parts = key.split('-');
+    final d = DateTime(int.parse(parts[0]), int.parse(parts[1]));
+    const en = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const hi = ['जन','फ़र','मार्च','अप्रै','मई','जून','जुल','अग','सित','अक्टू','नव','दिस'];
+    return '${widget.hindi ? hi[d.month-1] : en[d.month-1]} ${d.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.hindi ? 'GST बिक्री सारांश' : 'GST Sales Summary')),
+    body: FutureBuilder<List<Map<String,Object?>>>(
+      future: BusinessDatabase.instance.getInvoices(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child:CircularProgressIndicator());
+        if (snap.hasError) return Center(child:Text('${snap.error}'));
+        final all = snap.data ?? <Map<String,Object?>>[];
+        final months = all.map((r) => DateTime.tryParse((r['created_at'] ?? '').toString())).whereType<DateTime>().map(monthKey).toSet().toList()..sort((a,b)=>b.compareTo(a));
+        final selected = selectedMonth == 'ALL' ? all : all.where((r) {
+          final d = DateTime.tryParse((r['created_at'] ?? '').toString());
+          return d != null && monthKey(d) == selectedMonth;
+        }).toList();
+        double sumField(String field) => selected.fold<double>(0,(v,r)=>v+((r[field] as num?)?.toDouble()??0));
+        final tax = sumField('tax_amount');
+        final billed = sumField('amount');
+        final rates = <double, double>{};
+        for (final r in selected) {
+          final rate = (r['tax_rate'] as num?)?.toDouble() ?? 0;
+          final value = (r['tax_amount'] as num?)?.toDouble() ?? 0;
+          rates[rate] = (rates[rate] ?? 0) + value;
+        }
+        return ListView(padding:const EdgeInsets.all(14),children:[
+          DropdownButtonFormField<String>(
+            value: selectedMonth,
+            decoration: InputDecoration(labelText:widget.hindi?'अवधि चुनें':'Select period',border:const OutlineInputBorder()),
+            items:[DropdownMenuItem(value:'ALL',child:Text(widget.hindi?'सभी महीने':'All months')),...months.map((m)=>DropdownMenuItem(value:m,child:Text(monthLabel(m))))],
+            onChanged:(v)=>setState(()=>selectedMonth=v??'ALL'),
+          ),
+          const SizedBox(height:12),
+          Card(child:ListTile(leading:const Icon(Icons.receipt_long,color:Color(0xFF16865A)),title:Text(widget.hindi?'कुल इनवॉइस':'Invoices'),subtitle:Text('${selected.length}'),trailing:Text('₹${billed.toStringAsFixed(2)}',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)))),
+          Card(child:ListTile(leading:const Icon(Icons.account_balance,color:Color(0xFF2563A6)),title:Text(widget.hindi?'रिकॉर्ड किया गया GST':'Recorded GST'),subtitle:Text(widget.hindi?'इनवॉइस में सेव टैक्स राशि':'Tax amount saved on invoices'),trailing:Text('₹${tax.toStringAsFixed(2)}',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)))),
+          const SizedBox(height:8),
+          Text(widget.hindi?'GST दर के अनुसार':'Tax by recorded rate',style:Theme.of(context).textTheme.titleMedium),
+          if(rates.isEmpty) Padding(padding:const EdgeInsets.all(16),child:Text(widget.hindi?'इस अवधि में टैक्स रिकॉर्ड नहीं है।':'No tax records for this period.')),
+          ...rates.entries.toList()..sort((a,b)=>a.key.compareTo(b.key)),
+          ...rates.entries.map((e)=>Card(child:ListTile(title:Text('${e.key.toStringAsFixed(2)}%'),subtitle:Text(widget.hindi?'दर्ज टैक्स राशि':'Recorded tax amount'),trailing:Text('₹${e.value.toStringAsFixed(2)}')))),
+          const SizedBox(height:8),
+          Text(widget.hindi?'इनवॉइस विवरण':'Invoice details',style:Theme.of(context).textTheme.titleMedium),
+          if(selected.isEmpty) Padding(padding:const EdgeInsets.all(16),child:Text(widget.hindi?'अभी कोई इनवॉइस नहीं है।':'No invoices recorded yet.')),
+          ...selected.map((r)=>Card(child:ListTile(
+            title:Text('${r['invoice_no'] ?? ''} • ${r['customer'] ?? ''}'),
+            subtitle:Text('${(r['created_at'] ?? '').toString().split('T').first} • GST ${((r['tax_rate'] as num?)?.toDouble()??0).toStringAsFixed(2)}%'),
+            trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[
+              Text('₹${((r['amount'] as num?)?.toDouble()??0).toStringAsFixed(2)}',style:const TextStyle(fontWeight:FontWeight.bold)),
+              Text('GST ₹${((r['tax_amount'] as num?)?.toDouble()??0).toStringAsFixed(2)}',style:const TextStyle(fontSize:11,color:Colors.grey)),
+            ]),
+          ))),
+          const SizedBox(height:10),
+          Text(widget.hindi?'नोट: यह आपके ऐप में दर्ज इनवॉइस का सारांश है, GST रिटर्न या कानूनी टैक्स गणना नहीं। फाइल करने से पहले रिकॉर्ड और नियमों की जाँच करें।':'Note: This summarizes invoice records saved in the app. It is not a GST return or legal tax calculation. Verify records and applicable rules before filing.',style:const TextStyle(fontSize:12,color:Colors.grey)),
+        ]);
+      },
+    ),
+  );
+}
+
 class AccountingJournalScreen extends StatefulWidget {
  final bool hindi;const AccountingJournalScreen({super.key,required this.hindi});
  @override State<AccountingJournalScreen> createState()=>_AccountingJournalScreenState();
@@ -4895,6 +4972,7 @@ void _showMore(bool hi) {
        (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights', hi ? 'बार-बार खरीदने वाले ग्राहक पहचानें' : 'Identify repeat and high-value customers', Icons.loyalty_outlined, const Color(0xFF16865A)),
        (hi ? 'ग्राहक सेगमेंट' : 'Customer Segments', hi ? 'ग्राहकों को समूहों में बाँटें' : 'Group customers by invoice activity', Icons.groups_2_outlined, const Color(0xFF0F8294)),
        (hi ? 'GST रिकॉर्ड तैयारी चेक' : 'GST Record Readiness Check', hi ? 'प्रोफाइल और इनवॉइस रिकॉर्ड जाँचें' : 'Check profile and invoice completeness', Icons.fact_check_outlined, const Color(0xFFD97706)),
+      (hi ? 'GST बिक्री सारांश' : 'GST Sales Summary', hi ? 'महीने और टैक्स दर के अनुसार इनवॉइस GST' : 'Invoice tax totals by month and rate', Icons.summarize_outlined, const Color(0xFF16865A)),
        (hi ? 'बिजनेस टास्क मैनेजर' : 'Business Task Manager', hi ? 'काम और डेडलाइन ट्रैक करें' : 'Track tasks, priorities and deadlines', Icons.task_alt, const Color(0xFF2563A6)),
       (hi ? 'सर्विस और अपॉइंटमेंट' : 'Service & Appointment Manager', hi ? 'ग्राहक बुकिंग और सर्विस स्थिति' : 'Customer bookings and service status', Icons.event_available_outlined, const Color(0xFF16865A)),
       (hi ? 'बिजनेस डॉक्यूमेंट वॉल्ट' : 'Business Document Vault', hi ? 'दस्तावेज नाम और रेफरेंस सेव करें' : 'Save document names and references', Icons.folder_outlined, const Color(0xFF7C3AED)),
@@ -5061,6 +5139,8 @@ void _showMore(bool hi) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => CustomerSegmentsScreen(hindi: hi)));
                            } else if (name == (hi ? 'GST रिकॉर्ड तैयारी चेक' : 'GST Record Readiness Check')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => GstReadinessScreen(hindi: hi)));
+                           } else if (name == (hi ? 'GST बिक्री सारांश' : 'GST Sales Summary')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => GstSummaryScreen(hindi: hi)));
                            } else if (name == (hi ? 'बिजनेस टास्क मैनेजर' : 'Business Task Manager')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'task')));
                            } else if (name == (hi ? 'सर्विस और अपॉइंटमेंट' : 'Service & Appointment Manager')) {
