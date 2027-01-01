@@ -3574,12 +3574,12 @@ class _BusinessRecordsScreenState extends State<BusinessRecordsScreen> {
   final title=TextEditingController(),detail=TextEditingController(),extra=TextEditingController();
   bool saving=false;
   String get kind=>widget.type;
-  String get heading=>kind=='task'?(widget.hindi?'बिजनेस टास्क मैनेजर':'Business Task Manager'):kind=='appointment'?(widget.hindi?'सर्विस और अपॉइंटमेंट':'Service & Appointment Manager'):kind=='document'?(widget.hindi?'बिजनेस डॉक्यूमेंट वॉल्ट':'Business Document Vault'):(widget.hindi?'वारंटी और आफ्टर-सेल्स':'Warranty & After-Sales');
-  String get hint1=>kind=='task'?(widget.hindi?'काम का नाम':'Task name'):kind=='appointment'?(widget.hindi?'ग्राहक का नाम':'Customer name'):kind=='document'?(widget.hindi?'दस्तावेज का नाम':'Document name'):(widget.hindi?'प्रोडक्ट का नाम':'Product name');
-  String get hint2=>kind=='task'?(widget.hindi?'प्राथमिकता: High / Medium / Low':'Priority: High / Medium / Low'):kind=='appointment'?(widget.hindi?'सर्विस का नाम':'Service name'):kind=='document'?(widget.hindi?'दस्तावेज का प्रकार':'Document type'):(widget.hindi?'ग्राहक का नाम':'Customer name');
-  String get hint3=>kind=='task'?(widget.hindi?'डेडलाइन (YYYY-MM-DD)':'Deadline (YYYY-MM-DD)'):kind=='appointment'?(widget.hindi?'बुकिंग तारीख और समय':'Booking date and time'):(kind=='document'?(widget.hindi?'रेफरेंस / नोट':'Reference / note'):(widget.hindi?'वारंटी समाप्ति तारीख':'Warranty expiry date'));
-  String get defaultStatus=>kind=='task'?'Pending':kind=='appointment'?'Booked':kind=='document'?'Saved':'Active';
-  List<String> get statuses=>kind=='task'?['Pending','In Progress','Completed']:kind=='appointment'?['Booked','In Service','Completed','Cancelled']:kind=='document'?['Saved','Needs Update']:['Active','Service Due','Expired'];
+  String get heading=>{'task':widget.hindi?'बिजनेस टास्क मैनेजर':'Business Task Manager','appointment':widget.hindi?'सर्विस और अपॉइंटमेंट':'Service & Appointment Manager','document':widget.hindi?'बिजनेस डॉक्यूमेंट वॉल्ट':'Business Document Vault','warranty':widget.hindi?'वारंटी और आफ्टर-सेल्स':'Warranty & After-Sales','order':widget.hindi?'ऑनलाइन ऑर्डर मैनेजर':'Online Order Manager','delivery':widget.hindi?'डिलीवरी ट्रैकर':'Delivery Tracker','return':widget.hindi?'रिटर्न और रिफंड मैनेजर':'Returns & Refunds Manager','staffrole':widget.hindi?'स्टाफ रोल मैनेजर':'Staff Role Manager'}[kind]??'Business Records';
+  String get hint1=>{'task':widget.hindi?'काम का नाम':'Task name','appointment':widget.hindi?'ग्राहक का नाम':'Customer name','document':widget.hindi?'दस्तावेज का नाम':'Document name','warranty':widget.hindi?'प्रोडक्ट का नाम':'Product name','order':widget.hindi?'ऑर्डर नंबर / ग्राहक':'Order number / customer','delivery':widget.hindi?'ऑर्डर नंबर / ग्राहक':'Order number / customer','return':widget.hindi?'ऑर्डर नंबर / ग्राहक':'Order number / customer','staffrole':widget.hindi?'कर्मचारी का नाम':'Staff member name'}[kind]??'Name';
+  String get hint2=>{'task':widget.hindi?'प्राथमिकता: High / Medium / Low':'Priority: High / Medium / Low','appointment':widget.hindi?'सर्विस का नाम':'Service name','document':widget.hindi?'दस्तावेज का प्रकार':'Document type','warranty':widget.hindi?'ग्राहक का नाम':'Customer name','order':widget.hindi?'आइटम और कुल राशि':'Items and total amount','delivery':widget.hindi?'कूरियर / ट्रैकिंग नंबर':'Courier / tracking number','return':widget.hindi?'रिटर्न का कारण':'Return reason','staffrole':widget.hindi?'भूमिका / जिम्मेदारी':'Role / responsibility'}[kind]??'Details';
+  String get hint3=>{'task':widget.hindi?'डेडलाइन (YYYY-MM-DD)':'Deadline (YYYY-MM-DD)','appointment':widget.hindi?'बुकिंग तारीख और समय':'Booking date and time','document':widget.hindi?'रेफरेंस / नोट':'Reference / note','warranty':widget.hindi?'वारंटी समाप्ति तारीख':'Warranty expiry date','order':widget.hindi?'ऑर्डर तारीख / नोट':'Order date / note','delivery':widget.hindi?'डिलीवरी तारीख / नोट':'Delivery date / note','return':widget.hindi?'रिफंड राशि / तारीख':'Refund amount / date','staffrole':widget.hindi?'मोबाइल / शिफ्ट / नोट':'Mobile / shift / note'}[kind]??'Notes';
+  String get defaultStatus=>{'task':'Pending','appointment':'Booked','document':'Saved','warranty':'Active','order':'New','delivery':'Packed','return':'Requested','staffrole':'Active'}[kind]??'Open';
+  List<String> get statuses=>{'task':['Pending','In Progress','Completed'],'appointment':['Booked','In Service','Completed','Cancelled'],'document':['Saved','Needs Update'],'warranty':['Active','Service Due','Expired'],'order':['New','Confirmed','Packed','Shipped','Delivered','Cancelled'],'delivery':['Packed','Dispatched','In Transit','Delivered','Failed'],'return':['Requested','Approved','Refunded','Rejected'],'staffrole':['Active','On Leave','Inactive']}[kind]??['Open','Completed'];
   @override void dispose(){title.dispose();detail.dispose();extra.dispose();super.dispose();}
   Future<void> add() async {
     if(title.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(widget.hindi?'पहला विवरण भरें।':'Enter the main name first.')));return;}
@@ -3996,6 +3996,10 @@ void _showMore(bool hi) {
       (hi ? 'सर्विस और अपॉइंटमेंट' : 'Service & Appointment Manager', hi ? 'ग्राहक बुकिंग और सर्विस स्थिति' : 'Customer bookings and service status', Icons.event_available_outlined, const Color(0xFF16865A)),
       (hi ? 'बिजनेस डॉक्यूमेंट वॉल्ट' : 'Business Document Vault', hi ? 'दस्तावेज नाम और रेफरेंस सेव करें' : 'Save document names and references', Icons.folder_outlined, const Color(0xFF7C3AED)),
       (hi ? 'वारंटी और आफ्टर-सेल्स' : 'Warranty & After-Sales', hi ? 'वारंटी और सर्विस फॉलोअप ट्रैक करें' : 'Track warranties and service follow-ups', Icons.verified_outlined, const Color(0xFFD18A18)),
+      (hi ? 'ऑनलाइन ऑर्डर मैनेजर' : 'Online Order Manager', hi ? 'ऑर्डर से डिलीवरी तक स्थिति ट्रैक करें' : 'Track orders from confirmation to delivery', Icons.shopping_cart_checkout, const Color(0xFF2563A6)),
+      (hi ? 'डिलीवरी ट्रैकर' : 'Delivery Tracker', hi ? 'कूरियर और ट्रैकिंग अपडेट सेव करें' : 'Save courier and tracking updates', Icons.local_shipping_outlined, const Color(0xFF16865A)),
+      (hi ? 'रिटर्न और रिफंड मैनेजर' : 'Returns & Refunds Manager', hi ? 'रिटर्न रिक्वेस्ट और रिफंड स्थिति' : 'Track return requests and refund status', Icons.assignment_return_outlined, const Color(0xFFD18A18)),
+      (hi ? 'स्टाफ रोल मैनेजर' : 'Staff Role Manager', hi ? 'कर्मचारी जिम्मेदारी और स्थिति' : 'Track staff roles and work status', Icons.badge_outlined, const Color(0xFF7C3AED)),
       (hi ? 'क्लाउड सिंक' : 'Cloud Sync', hi ? 'बिजनेस डेटा का क्लाउड बैकअप और रीस्टोर' : 'Back up and restore business data in the cloud', Icons.cloud_sync_outlined, const Color(0xFF2563A6)),
 (hi ? 'मेरे बिजनेस' : 'My Businesses', hi ? 'अलग-अलग कारोबार मैनेज करें' : 'Manage separate businesses', Icons.store_mall_directory_outlined, const Color(0xFF1769C2)),
       (hi ? 'बैकअप और रीस्टोर' : 'Backup & Restore', hi ? 'डेटा सुरक्षित करें और वापस लाएं' : 'Save and restore business data', Icons.backup_outlined, const Color(0xFF2563A6)),
@@ -4135,6 +4139,14 @@ void _showMore(bool hi) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'document')));
                            } else if (name == (hi ? 'वारंटी और आफ्टर-सेल्स' : 'Warranty & After-Sales')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'warranty')));
+                           } else if (name == (hi ? 'ऑनलाइन ऑर्डर मैनेजर' : 'Online Order Manager')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'order')));
+                           } else if (name == (hi ? 'डिलीवरी ट्रैकर' : 'Delivery Tracker')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'delivery')));
+                           } else if (name == (hi ? 'रिटर्न और रिफंड मैनेजर' : 'Returns & Refunds Manager')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'return')));
+                           } else if (name == (hi ? 'स्टाफ रोल मैनेजर' : 'Staff Role Manager')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'staffrole')));
                            } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CloudSyncScreen(hindi: hi)));
                           } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
