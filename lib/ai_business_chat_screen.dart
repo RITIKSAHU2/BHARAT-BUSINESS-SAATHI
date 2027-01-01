@@ -61,7 +61,8 @@ User question: $question
       setState(() {
         _messages.add(_BusinessChatMessage(
           text: (answer == null || answer.isEmpty)
-              ? (widget.hindi ? 'अभी जवाब नहीं मिला। दोबारा पूछें।' : 'No response received. Please try again.'),
+              ? (widget.hindi ? 'अभी जवाब नहीं मिला। दोबारा पूछें।' : 'No response received. Please try again.')
+              : answer,
           fromUser: false,
         ));
       });
