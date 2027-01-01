@@ -13,6 +13,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart' show PdfPageFormat, PdfColor;
 import 'package:printing/printing.dart';
+import 'ai_business_chat_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -5287,6 +5288,7 @@ void _showMore(bool hi) {
       (hi ? 'कर्मचारी' : 'Employees', hi ? 'टीम की जानकारी' : 'Team information', Icons.badge_outlined, const Color(0xFF0F8294)),
       (hi ? 'सैलरी' : 'Salary', hi ? 'वेतन रिकॉर्ड' : 'Salary records', Icons.payments_outlined, const Color(0xFFB45309)),
       (hi ? 'GST और टैक्स' : 'GST & Tax', hi ? 'टैक्स से जुड़ी जानकारी' : 'Tax-related information', Icons.account_balance_outlined, const Color(0xFF475569)),
+      (hi ? 'Generative AI बिजनेस चैट' : 'Generative AI Business Chat', hi ? 'Gemini से सवाल पूछें और नए आइडिया लें' : 'Ask Gemini and explore business ideas', Icons.psychology_alt_rounded, const Color(0xFF6D45D8)),
       (hi ? 'AI Assistant' : 'AI Assistant', hi ? 'बिजनेस के लिए स्मार्ट मदद' : 'Smart help for your business', Icons.auto_awesome, const Color(0xFF7C3AED)),
       (hi ? 'खर्च' : 'Expenses', hi ? 'खर्च और कैटेगरी रिकॉर्ड' : 'Track expenses by category', Icons.money_off_csred_outlined, const Color(0xFFB45309)),
       (hi ? 'बिजनेस प्रोफाइल' : 'Business Profile', hi ? 'नाम, पता, मोबाइल और GSTIN' : 'Name, address, phone and GSTIN', Icons.storefront_outlined, const Color(0xFF2563A6)),
@@ -5523,6 +5525,8 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => SupplierLedgerScreen(hindi: hi)));
                           } else if (name == (hi ? 'AI खर्च समीक्षा' : 'AI Expense Review')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiExpenseReviewScreen(hindi: hi)));
+                          } else if (name == (hi ? 'Generative AI बिजनेस चैट' : 'Generative AI Business Chat')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => GenerativeBusinessChatScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस AI सहायक' : 'Business AI Assistant')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessAssistantScreen(hindi: hi)));
                           } else if (name == (hi ? 'बिजनेस ज्ञान केंद्र' : 'Business Knowledge Center')) {
