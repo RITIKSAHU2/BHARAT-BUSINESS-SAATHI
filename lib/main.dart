@@ -3759,7 +3759,7 @@ class _BusinessRecordsScreenState extends State<BusinessRecordsScreen> {
       TextField(controller:searchController,decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:widget.hindi?'रिकॉर्ड खोजें':'Search records',hintText:widget.hindi?'नाम, विवरण या स्थिति':'Name, details or status',border:const OutlineInputBorder(),suffixIcon:searchText.isEmpty?null:IconButton(icon:const Icon(Icons.clear),onPressed:(){searchController.clear();setState(()=>searchText='');})),onChanged:(v)=>setState(()=>searchText=v)),
       const SizedBox(height:10),
       _InsightTile(label:widget.hindi?'दिखाए गए रिकॉर्ड':'Records shown',value:'${rows.length} / ${allRows.length}',icon:Icons.folder_open_outlined),
-      if(rows.isEmpty)Padding(padding:const EdgeInsets.all(18),child:Text(widget.hindi?'अभी कोई रिकॉर्ड नहीं है।':'No records yet.')),
+      if(rows.isEmpty)Padding(padding:const EdgeInsets.all(18),child:Text(allRows.isEmpty?(widget.hindi?'अभी कोई रिकॉर्ड नहीं है।':'No records yet.'):(widget.hindi?'इस खोज से कोई रिकॉर्ड नहीं मिला।':'No records match this search.'))),
       ...rows.map((r)=>Card(child:ListTile(
         leading:Icon(kind=='task'?Icons.task_alt:kind=='appointment'?Icons.event_available_outlined:kind=='document'?Icons.folder_outlined:Icons.verified_outlined,color:const Color(0xFF1769C2)),
         title:Text((r['title']??'').toString()),
@@ -3767,7 +3767,17 @@ class _BusinessRecordsScreenState extends State<BusinessRecordsScreen> {
         isThreeLine:true,
         trailing:PopupMenuButton<String>(onSelected:(v)async{
           final id=(r['id'] as num).toInt();
-          if(v=='delete'){await BusinessDatabase.instance.deleteBusinessRecord(id);}
+          if(v=='delete'){
+            final confirm=await showDialog<bool>(context:context,builder:(dialogContext)=>AlertDialog(
+              title:Text(widget.hindi?'रिकॉर्ड हटाएँ?':'Delete record?'),
+              content:Text(widget.hindi?'यह रिकॉर्ड इस बिजनेस से हट जाएगा। क्या आप जारी रखना चाहते हैं?':'This record will be removed from this business. Do you want to continue?'),
+              actions:[
+                TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:Text(widget.hindi?'रद्द करें':'Cancel')),
+                FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:Text(widget.hindi?'हटाएँ':'Delete')),
+              ],
+            ));
+            if(confirm==true)await BusinessDatabase.instance.deleteBusinessRecord(id);
+          }
           else if(v=='edit'){
             final editTitle=TextEditingController(text:(r['title']??'').toString());
             final editDetail=TextEditingController(text:(r['detail']??'').toString());
