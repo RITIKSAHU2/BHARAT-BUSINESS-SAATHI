@@ -796,7 +796,7 @@ class SplashLoadingScreen extends StatelessWidget {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 145,
+              bottom: 105,
               child: SafeArea(
                 top: false,
                 child: Column(
