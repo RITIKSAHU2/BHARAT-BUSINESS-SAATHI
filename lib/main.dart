@@ -3649,7 +3649,13 @@ class BusinessInsightsScreen extends StatelessWidget {
         } else if(kind=='supplier'){
           final names={...bought.keys,...paid.keys}.toList()..sort();
           widgets.add(metric(hi?'सप्लायर रिकॉर्ड':'Suppliers with activity',names.length.toString()));
-          for(final n in names){final b=bought[n]??0,p=paid[n]??0;widgets.add(metric(n,'₹\${b.toStringAsFixed(0)}',note:'\${hi?'भुगतान':'Paid'}: ₹\${p.toStringAsFixed(0)} • \${hi?'अनुमानित बाकी':'Estimated balance'}: ₹\${(b-p).toStringAsFixed(0)}'));}
+          for(final n in names){
+            final b=bought[n]??0,p=paid[n]??0;
+            final paidLabel=hi?'भुगतान':'Paid';
+            final balanceLabel=hi?'अनुमानित बाकी':'Estimated balance';
+            widgets.add(metric(n,'₹${b.toStringAsFixed(0)}',
+              note:'$paidLabel: ₹${p.toStringAsFixed(0)} • $balanceLabel: ₹${(b-p).toStringAsFixed(0)}'));
+          }
           if(names.isEmpty)widgets.add(metric(hi?'अभी खरीद डेटा नहीं':'No purchase data','—'));
           widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'खरीद और सप्लायर भुगतान पर आधारित; गुणवत्ता/डिलीवरी स्कोर शामिल नहीं।':'Based on purchases and supplier payments; quality and delivery scores are not included.')));
         } else if(kind=='planning'){
@@ -3668,7 +3674,11 @@ class BusinessInsightsScreen extends StatelessWidget {
           final byCustomer=<String,double>{};final count=<String,int>{};
           for(final inv in invoices){final amount=(inv['amount'] as num?)?.toDouble()??0,paidAmt=(inv['paid'] as num?)?.toDouble()??0;final date=DateTime.tryParse((inv['created_at']??'').toString());if(amount<=paidAmt||date==null||DateTime.now().difference(date).inDays<7)continue;final name=(inv['customer']??'').toString().trim();if(name.isEmpty)continue;byCustomer[name]=(byCustomer[name]??0)+(amount-paidAmt);count[name]=(count[name]??0)+1;}
           widgets.add(metric(hi?'फॉलोअप योग्य ग्राहक':'Customers for follow-up',byCustomer.length.toString()));
-          for(final e in byCustomer.entries.toList()..sort((a,b)=>b.value.compareTo(a.value)))widgets.add(metric(e.key,'₹\${e.value.toStringAsFixed(0)}',note:'\${count[e.key]} \${hi?'बकाया इनवॉइस (7+ दिन)':'outstanding invoice(s), 7+ days'}'));
+          final invoiceLabel=hi?'बकाया इनवॉइस (7+ दिन)':'outstanding invoice(s), 7+ days';
+          for(final e in byCustomer.entries.toList()..sort((a,b)=>b.value.compareTo(a.value))){
+            widgets.add(metric(e.key,'₹${e.value.toStringAsFixed(0)}',
+              note:'${count[e.key]} $invoiceLabel'));
+          }
           if(byCustomer.isEmpty)widgets.add(metric(hi?'अभी कोई 7+ दिन पुराना बकाया नहीं':'No 7+ day outstanding invoices','✓'));
           widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'इनवॉइस बनने की तारीख से 7 दिन गिने गए हैं; यह केवल फॉलोअप सूची है।':'Age is calculated from invoice creation date; this is a follow-up list only.')));
         } else if(kind=='cashday'){
