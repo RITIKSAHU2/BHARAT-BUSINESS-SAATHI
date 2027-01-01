@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:excel/excel.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -3757,6 +3761,44 @@ class BusinessExportCenterScreen extends StatefulWidget {
 class _BusinessExportCenterScreenState extends State<BusinessExportCenterScreen> {
   bool busy=false;
   String _cell(Object? value) => '"${(value??'').toString().replaceAll('"','""')}"';
+  Future<void> _exportXlsx() async {
+    setState(()=>busy=true);
+    try {
+      final decoded=jsonDecode(await BusinessDatabase.instance.exportBackupJson()) as Map<String,dynamic>;
+      final tables=decoded['tables'] as Map<String,dynamic>;
+      final book=Excel.createExcel();
+      var first=true;
+      for(final entry in tables.entries) {
+        var name=entry.key.replaceAll(RegExp(r'[\\/?*:\\[\\]]'),'_');
+        if(name.length>28) name=name.substring(0,28);
+        if(name.isEmpty) name='Data';
+        if(book.sheets.containsKey(name)) name='${name}_${tables.keys.toList().indexOf(entry.key)}';
+        final sheet=first?book['Sheet1']:book[name];
+        if(first){book.rename('Sheet1',name);first=false;}
+        final data=entry.value;
+        if(data is! List || data.isEmpty) {
+          sheet.appendRow([TextCellValue('No records')]);
+          continue;
+        }
+        final rows=data.whereType<Map>().toList();
+        if(rows.isEmpty){sheet.appendRow([TextCellValue('No records')]);continue;}
+        final headers=rows.first.keys.map((e)=>e.toString()).toList();
+        sheet.appendRow(headers.map((e)=>TextCellValue(e)).toList());
+        for(final row in rows){
+          sheet.appendRow(headers.map((key)=>TextCellValue((row[key]??'').toString())).toList());
+        }
+      }
+      final bytes=book.save();
+      if(bytes==null) throw StateError('Excel workbook could not be generated.');
+      final dir=await getTemporaryDirectory();
+      final file=File('${dir.path}/Bharat_Business_Saathi_Export.xlsx');
+      await file.writeAsBytes(bytes,flush:true);
+      await Share.shareXFiles([XFile(file.path,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],text:widget.hindi?'Bharat Business Saathi बिजनेस डेटा':'Bharat Business Saathi business data');
+    } catch(e) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Excel export failed: $e')));
+    } finally {if(mounted)setState(()=>busy=false);}
+  }
+
   Future<void> _exportCsv() async {
     setState(()=>busy=true);
     try {
@@ -3784,9 +3826,10 @@ class _BusinessExportCenterScreenState extends State<BusinessExportCenterScreen>
     body:ListView(padding:const EdgeInsets.all(16),children:[
       Card(child:ListTile(leading:const Icon(Icons.picture_as_pdf,color:Color(0xFFB45309)),title:Text(widget.hindi?'PDF रिपोर्ट':'PDF Reports'),subtitle:Text(widget.hindi?'बिजनेस रिपोर्ट सेक्शन में PDF रिपोर्ट बनाएं।':'Create printable PDF reports from Business Reports.'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>BusinessReportsScreen(hindi:widget.hindi))))),
       Card(child:ListTile(leading:const Icon(Icons.table_chart,color:Color(0xFF16865A)),title:Text(widget.hindi?'CSV / Excel-compatible डेटा':'CSV / Excel-compatible data'),subtitle:Text(widget.hindi?'सभी टेबल का डेटा CSV में कॉपी करें; Excel में खोला जा सकता है।':'Copy all table data as CSV; it can be opened in Excel.'),trailing:const Icon(Icons.copy),onTap:busy?null:_exportCsv)),
+      Card(child:ListTile(leading:const Icon(Icons.grid_on,color:Color(0xFF16865A)),title:Text(widget.hindi?'Excel फाइल (.xlsx) बनाएं':'Create Excel file (.xlsx)'),subtitle:Text(widget.hindi?'हर बिजनेस टेबल अलग शीट में और फाइल शेयर करें।':'Each business table in a separate sheet; share the file.'),trailing:const Icon(Icons.share_outlined),onTap:busy?null:_exportXlsx)),
       Card(child:ListTile(leading:const Icon(Icons.backup_outlined,color:Color(0xFF7C3AED)),title:Text(widget.hindi?'पूरा JSON बैकअप':'Complete JSON backup'),subtitle:Text(widget.hindi?'सभी सपोर्टेड बिजनेस टेबल का बैकअप और रीस्टोर।':'Backup and restore all supported business tables.'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>BusinessBackupScreen(hindi:widget.hindi))))),
       if(busy) const Center(child:Padding(padding:EdgeInsets.all(16),child:CircularProgressIndicator())),
-      Padding(padding:const EdgeInsets.all(12),child:Text(widget.hindi?'नोट: CSV कॉपी होता है, सीधे .xlsx फाइल नहीं बनती।':'Note: CSV is copied; a native .xlsx file is not generated.',style:const TextStyle(fontSize:12,color:Colors.grey))),
+      Padding(padding:const EdgeInsets.all(12),child:Text(widget.hindi?'नोट: CSV कॉपी भी कर सकते हैं और ऊपर से असली .xlsx फाइल भी बना सकते हैं।':'Note: CSV copy and native .xlsx file export are both available.',style:const TextStyle(fontSize:12,color:Colors.grey))),
     ]),
   );
 }
