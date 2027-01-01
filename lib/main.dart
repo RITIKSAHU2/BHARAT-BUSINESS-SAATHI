@@ -3610,6 +3610,62 @@ class GstReadinessScreen extends StatelessWidget {
  }));
 }
 
+
+class BusinessInsightsScreen extends StatelessWidget {
+  final bool hindi; final String kind;
+  const BusinessInsightsScreen({super.key,required this.hindi,required this.kind});
+  @override Widget build(BuildContext context) {
+    final hi=hindi;
+    final titles={'returns':hi?'सेल्स रिटर्न एनालिसिस':'Sales Return Analysis','supplier':hi?'सप्लायर परफॉर्मेंस':'Supplier Performance Insights','planning':hi?'परचेज प्लानिंग असिस्टेंट':'Purchase Planning Assistant','performance':hi?'बिजनेस परफॉर्मेंस डैशबोर्ड':'Business Performance Dashboard'};
+    return Scaffold(appBar:AppBar(title:Text(titles[kind]??'Business Insights')),body:FutureBuilder<List<dynamic>>(
+      future:Future.wait([BusinessDatabase.instance.getPurchases(),BusinessDatabase.instance.getInvoices(),BusinessDatabase.instance.getExpenses(),BusinessDatabase.instance.getProducts(),BusinessDatabase.instance.getBusinessRecords('return'),BusinessDatabase.instance.getAllSupplierPayments()]),
+      builder:(context,snap){
+        if(snap.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError)return Center(child:Text(hi?'डेटा लोड नहीं हुआ':'Could not load data'));
+        final purchases=(snap.data![0] as List).cast<Map<String,Object?>>();
+        final invoices=(snap.data![1] as List).cast<Map<String,Object?>>();
+        final expenses=(snap.data![2] as List).cast<Map<String,Object?>>();
+        final products=(snap.data![3] as List).cast<Map<String,Object?>>();
+        final returns=(snap.data![4] as List).cast<Map<String,Object?>>();
+        final supplierPays=(snap.data![5] as List).cast<Map<String,Object?>>();
+        double total(List<Map<String,Object?>> rows,String key)=>rows.fold(0.0,(v,r)=>v+((r[key] as num?)?.toDouble()??0));
+        Widget metric(String label,String value,{String? note})=>Card(child:ListTile(title:Text(label),subtitle:note==null?null:Text(note),trailing:Text(value,style:const TextStyle(fontWeight:FontWeight.w800,color:Color(0xFF1769C2)))));
+        final sales=total(invoices,'amount'),buy=total(purchases,'amount'),expense=total(expenses,'amount');
+        final due=invoices.fold(0.0,(v,r)=>v+(((r['amount'] as num?)?.toDouble()??0)-((r['paid'] as num?)?.toDouble()??0)));
+        final low=products.where((p)=>((p['quantity'] as num?)?.toInt()??0)<=5).toList();
+        final bought=<String,double>{},paid=<String,double>{};
+        for(final p in purchases){final n=(p['supplier']??'').toString().trim();if(n.isNotEmpty)bought[n]=(bought[n]??0)+((p['amount'] as num?)?.toDouble()??0);}
+        for(final p in supplierPays){final n=(p['supplier']??'').toString().trim();if(n.isNotEmpty)paid[n]=(paid[n]??0)+((p['amount'] as num?)?.toDouble()??0);}
+        final widgets=<Widget>[];
+        if(kind=='returns'){
+          widgets.add(metric(hi?'कुल रिटर्न रिकॉर्ड':'Return records',returns.length.toString()));
+          final statuses=<String,int>{};for(final r in returns){final st=(r['status']??'Unknown').toString();statuses[st]=(statuses[st]??0)+1;}
+          for(final e in statuses.entries)widgets.add(metric(e.key,e.value.toString()));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'नोट: रिटर्न राशि अलग अकाउंटिंग फील्ड में सेव नहीं होती, इसलिए यहाँ रिकॉर्ड और स्टेटस की गिनती है।':'Return value is not stored in a dedicated accounting field; this view counts records and statuses only.')));
+        } else if(kind=='supplier'){
+          final names={...bought.keys,...paid.keys}.toList()..sort();
+          widgets.add(metric(hi?'सप्लायर रिकॉर्ड':'Suppliers with activity',names.length.toString()));
+          for(final n in names){final b=bought[n]??0,p=paid[n]??0;widgets.add(metric(n,'₹\${b.toStringAsFixed(0)}',note:'\${hi?'भुगतान':'Paid'}: ₹\${p.toStringAsFixed(0)} • \${hi?'अनुमानित बाकी':'Estimated balance'}: ₹\${(b-p).toStringAsFixed(0)}'));}
+          if(names.isEmpty)widgets.add(metric(hi?'अभी खरीद डेटा नहीं':'No purchase data','—'));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'यह सारांश खरीद और सप्लायर भुगतान पर आधारित है; गुणवत्ता/डिलीवरी स्कोर शामिल नहीं।':'Based on saved purchases and supplier payments; quality and delivery scores are not included.')));
+        } else if(kind=='planning'){
+          widgets.add(metric(hi?'कम स्टॉक प्रोडक्ट (5 या कम)':'Low-stock products (≤5)',low.length.toString()));
+          for(final p in low){final q=(p['quantity'] as num?)?.toInt()??0;widgets.add(metric((p['name']??'').toString(),hi?'मौजूदा स्टॉक: $q':'Current stock: $q',note:hi?'खरीद की जरूरत जाँचें':'Review replenishment need'));}
+          if(low.isEmpty)widgets.add(metric(hi?'कम स्टॉक अलर्ट नहीं':'No low-stock items','✓'));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'सुझाव मौजूदा स्टॉक पर आधारित है; बिक्री की गति और सप्लायर लीड टाइम शामिल नहीं।':'Uses current stock only; sales velocity and supplier lead times are not included.')));
+        } else {
+          widgets.add(metric(hi?'कुल इनवॉइस बिक्री':'Invoice sales','₹\${sales.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'कुल खरीद':'Purchases','₹\${buy.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'कुल खर्च':'Expenses','₹\${expense.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'इनवॉइस बकाया':'Invoice due','₹\${due.toStringAsFixed(0)}'));
+          widgets.add(metric(hi?'कम स्टॉक प्रोडक्ट':'Low-stock products',low.length.toString()));
+          widgets.add(Padding(padding:const EdgeInsets.all(12),child:Text(hi?'ये सेव रिकॉर्ड के कुल आंकड़े हैं, टैक्स-समायोजित या प्रमाणित नेट प्रॉफिट नहीं।':'Totals from saved records, not tax-adjusted or certified net profit.')));
+        }
+        return ListView(padding:const EdgeInsets.all(12),children:widgets);
+      }));
+  }
+}
+
 class BusinessRecordsScreen extends StatefulWidget {
   final bool hindi; final String type;
   const BusinessRecordsScreen({super.key,required this.hindi,required this.type});
@@ -4227,6 +4283,10 @@ void _showMore(bool hi) {
       (hi ? 'बिजनेस एसेट रजिस्टर' : 'Business Asset Register', hi ? 'उपकरण और संपत्ति का रिकॉर्ड' : 'Register equipment and business assets', Icons.inventory_2_outlined, const Color(0xFF2563A6)),
       (hi ? 'वेंडर कॉन्ट्रैक्ट ट्रैकर' : 'Vendor Contract Tracker', hi ? 'सप्लायर एग्रीमेंट और रिन्यूअल' : 'Track vendor agreements and renewals', Icons.description_outlined, const Color(0xFF0F8294)),
       (hi ? 'रेकरिंग पेमेंट ट्रैकर' : 'Recurring Payment Tracker', hi ? 'बार-बार होने वाले पेमेंट की देय तारीख' : 'Track recurring bills and due dates', Icons.autorenew_rounded, const Color(0xFFD18A18)),
+      (hi ? 'सेल्स रिटर्न एनालिसिस' : 'Sales Return Analysis', hi ? 'रिटर्न रिकॉर्ड और स्टेटस का सारांश' : 'Summary of return records and statuses', Icons.assignment_return_outlined, const Color(0xFFD18A18)),
+      (hi ? 'सप्लायर परफॉर्मेंस' : 'Supplier Performance Insights', hi ? 'खरीद और भुगतान का सप्लायर-वार सारांश' : 'Supplier-wise purchase and payment summary', Icons.assessment_outlined, const Color(0xFF16865A)),
+      (hi ? 'परचेज प्लानिंग असिस्टेंट' : 'Purchase Planning Assistant', hi ? 'कम स्टॉक के आधार पर खरीद सुझाव' : 'Replenishment review based on low stock', Icons.shopping_bag_outlined, const Color(0xFF2563A6)),
+      (hi ? 'बिजनेस परफॉर्मेंस डैशबोर्ड' : 'Business Performance Dashboard', hi ? 'बिक्री, खरीद, खर्च और बकाया सारांश' : 'Sales, purchases, expenses and dues summary', Icons.insights_outlined, const Color(0xFF7C3AED)),
       (hi ? 'परचेज ऑर्डर मैनेजर' : 'Purchase Order Manager', hi ? 'सप्लायर को खरीद ऑर्डर और डिलीवरी ट्रैक करें' : 'Track supplier purchase orders and deliveries', Icons.receipt_long_outlined, const Color(0xFF2563A6)),
       (hi ? 'सप्लायर कोटेशन ट्रैकर' : 'Supplier Quotation Tracker', hi ? 'अलग-अलग सप्लायर की कीमत और शर्तें रिकॉर्ड करें' : 'Record supplier quotes, prices and terms', Icons.compare_arrows_rounded, const Color(0xFF16865A)),
       (hi ? 'सेल्स लीड और CRM' : 'Sales Leads & CRM', hi ? 'नए ग्राहक और फॉलोअप की स्थिति मैनेज करें' : 'Manage prospects and follow-up status', Icons.person_search_outlined, const Color(0xFF7C3AED)),
@@ -4399,6 +4459,14 @@ void _showMore(bool hi) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'lead')));
                            } else if (name == (hi ? 'स्टॉक ट्रांसफर लॉग' : 'Stock Transfer Log')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessRecordsScreen(hindi: hi, type: 'stocktransfer')));
+                           } else if (name == (hi ? 'सेल्स रिटर्न एनालिसिस' : 'Sales Return Analysis')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'returns')));
+                           } else if (name == (hi ? 'सप्लायर परफॉर्मेंस' : 'Supplier Performance Insights')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'supplier')));
+                           } else if (name == (hi ? 'परचेज प्लानिंग असिस्टेंट' : 'Purchase Planning Assistant')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'planning')));
+                           } else if (name == (hi ? 'बिजनेस परफॉर्मेंस डैशबोर्ड' : 'Business Performance Dashboard')) {
+                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => BusinessInsightsScreen(hindi: hi, kind: 'performance')));
                            } else if (name == (hi ? 'क्लाउड सिंक' : 'Cloud Sync')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => CloudSyncScreen(hindi: hi)));
                           } else if (name == (hi ? 'मेरे बिजनेस' : 'My Businesses')) {
