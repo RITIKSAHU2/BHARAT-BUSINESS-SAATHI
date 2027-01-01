@@ -4029,6 +4029,61 @@ class AiStockReorderScreen extends StatelessWidget {
 
 
 
+class AiOperationsInsightsScreen extends StatelessWidget {
+  final bool hindi; final String kind;
+  const AiOperationsInsightsScreen({super.key,required this.hindi,required this.kind});
+  String get title {
+    const en={'invoiceAge':'AI Invoice Age Analysis','purchaseSupplier':'AI Purchase Trend','expenseMix':'AI Expense Category Mix','stockMovement':'AI Slow-Moving Stock','monthlySales':'AI Monthly Sales Trend','topSaleItems':'AI Top Sales Entries'};
+    const hi={'invoiceAge':'AI इनवॉइस उम्र विश्लेषण','purchaseSupplier':'AI खरीद ट्रेंड','expenseMix':'AI खर्च कैटेगरी विश्लेषण','stockMovement':'AI धीमी गति वाला स्टॉक','monthlySales':'AI मासिक बिक्री ट्रेंड','topSaleItems':'AI प्रमुख बिक्री रिकॉर्ड'};
+    return (hindi?hi:en)[kind]??'AI Insights';
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(title)),body:FutureBuilder<List<dynamic>>(
+    future:Future.wait([BusinessDatabase.instance.getInvoices(),BusinessDatabase.instance.getPurchases(),BusinessDatabase.instance.getExpenses(),BusinessDatabase.instance.getProducts(),BusinessDatabase.instance.getStockMovements(),BusinessDatabase.instance.getTransactions()]),
+    builder:(context,snap){
+      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+      if(snap.hasError||!snap.hasData)return Center(child:Text(hindi?'रिकॉर्ड लोड नहीं हुए।':'Could not load business records.'));
+      final invoices=(snap.data![0] as List).cast<Map<String,Object?>>();
+      final purchases=(snap.data![1] as List).cast<Map<String,Object?>>();
+      final expenses=(snap.data![2] as List).cast<Map<String,Object?>>();
+      final products=(snap.data![3] as List).cast<Map<String,Object?>>();
+      final moves=(snap.data![4] as List).cast<Map<String,Object?>>();
+      final tx=(snap.data![5] as List).cast<Map<String,Object?>>();
+      final cards=<Widget>[];
+      if(kind=='invoiceAge'){
+        final sums=<String,double>{'0–7':0,'8–30':0,'31–60':0,'60+':0};final counts=<String,int>{'0–7':0,'8–30':0,'31–60':0,'60+':0};
+        for(final r in invoices){final due=(_aiNum(r['amount'])-_aiNum(r['paid'])).clamp(0,double.infinity).toDouble();if(due<=0)continue;final d=_aiParseDate(r['created_at']);final age=d==null?0:DateTime.now().difference(d).inDays;final k=age<=7?'0–7':age<=30?'8–30':age<=60?'31–60':'60+';sums[k]=(sums[k]??0)+due;counts[k]=(counts[k]??0)+1;}
+        cards.add(_InsightTile(label:hindi?'बकाया इनवॉइस':'Outstanding invoices',value:counts.values.fold<int>(0,(a,b)=>a+b).toString(),icon:Icons.receipt_long_outlined));
+        for(final k in sums.keys){cards.add(_AiInsightCard(title:(hindi?'उम्र ':'Age ')+k+(hindi?' दिन':' days'),detail:(counts[k]??0).toString()+(hindi?' इनवॉइस • बाकी ':' invoices • due ')+_aiMoney(sums[k]??0),icon:Icons.schedule));}
+      } else if(kind=='purchaseSupplier'){
+        final groups=<String,double>{};for(final r in purchases){final n=(r['supplier']??'').toString().trim();final k=n.isEmpty?(hindi?'नाम नहीं दिया':'Unspecified'):n;groups[k]=(groups[k]??0)+_aiNum(r['amount']);}
+        final sorted=groups.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+        cards.add(_InsightTile(label:hindi?'खरीद रिकॉर्ड':'Purchase records',value:purchases.length.toString(),icon:Icons.shopping_bag_outlined));
+        for(final e in sorted.take(25)){cards.add(_AiInsightCard(title:e.key,detail:_aiMoney(e.value),icon:Icons.local_shipping_outlined));}
+      } else if(kind=='expenseMix'){
+        final groups=<String,double>{};for(final r in expenses){final n=(r['category']??'').toString().trim();final k=n.isEmpty?(hindi?'अन्य':'Other'):n;groups[k]=(groups[k]??0)+_aiNum(r['amount']);}
+        final total=groups.values.fold<double>(0,(a,b)=>a+b);final sorted=groups.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+        cards.add(_InsightTile(label:hindi?'कुल दर्ज खर्च':'Total recorded expenses',value:_aiMoney(total),icon:Icons.payments_outlined));
+        for(final e in sorted){cards.add(_AiInsightCard(title:e.key,detail:_aiMoney(e.value)+(total>0?' • '+(e.value/total*100).toStringAsFixed(1)+'%':''),icon:Icons.pie_chart_outline));}
+      } else if(kind=='stockMovement'){
+        final latest=<String,DateTime>{};for(final r in moves){final n=(r['product_name']??'').toString();final d=_aiParseDate(r['created_at']);if(n.isNotEmpty&&d!=null&&(!latest.containsKey(n)||d.isAfter(latest[n]!)))latest[n]=d;}
+        final now=DateTime.now();final rows=products.where((p)=>_aiNum(p['quantity'])>0).map((p){final n=(p['name']??'').toString();final d=latest[n];return <String,Object?>{'name':n,'qty':p['quantity'],'days':d==null?null:now.difference(d).inDays};}).where((p)=>p['days']==null||(p['days'] as int)>=30).toList();
+        cards.add(_InsightTile(label:hindi?'जाँच के लिए स्टॉक आइटम':'Stock items to review',value:rows.length.toString(),icon:Icons.inventory_2_outlined));
+        for(final e in rows){cards.add(_AiInsightCard(title:e['name'].toString(),detail:(hindi?'मात्रा: ':'Quantity: ')+e['qty'].toString()+' • '+(e['days']==null?(hindi?'मूवमेंट रिकॉर्ड नहीं':'No movement record'):(hindi?'आखिरी मूवमेंट ':'Last movement ')+(e['days'] as int).toString()+(hindi?' दिन पहले':' days ago')),icon:Icons.hourglass_empty,color:Colors.orange));}
+      } else {
+        final groups=<String,double>{};final counts=<String,int>{};
+        for(final r in tx){if(r['kind']!='sale')continue;final d=_aiParseDate(r['created_at']);if(d==null)continue;final k=kind=='monthlySales'?d.year.toString()+'-'+d.month.toString().padLeft(2,'0'):(r['title']??(hindi?'बिक्री':'Sale')).toString().trim();groups[k]=(groups[k]??0)+_aiNum(r['amount']);counts[k]=(counts[k]??0)+1;}
+        final sorted=groups.entries.toList()..sort((a,b)=>kind=='monthlySales'?a.key.compareTo(b.key):b.value.compareTo(a.value));
+        cards.add(_InsightTile(label:hindi?'कुल दर्ज बिक्री':'Recorded sales total',value:_aiMoney(groups.values.fold<double>(0,(a,b)=>a+b)),icon:Icons.trending_up));
+        for(final e in (kind=='monthlySales'?sorted:sorted.take(25).toList())){cards.add(_AiInsightCard(title:e.key,detail:_aiMoney(e.value)+' • '+(counts[e.key]??0).toString()+(hindi?' एंट्री':' entries'),icon:Icons.bar_chart));}
+      }
+      if(cards.isEmpty)cards.add(_AiInsightCard(title:hindi?'अभी डेटा नहीं':'No data yet',detail:hindi?'संबंधित रिकॉर्ड जोड़ने पर विश्लेषण दिखेगा।':'Add relevant records to see this analysis.',icon:Icons.info_outline));
+      cards.add(Padding(padding:const EdgeInsets.all(10),child:Text(hindi?'यह ऐप में सेव रिकॉर्ड का नियम-आधारित विश्लेषण है, पक्का पूर्वानुमान नहीं।':'Rule-based analysis of saved app records, not a guaranteed forecast.',style:const TextStyle(fontSize:11,color:Colors.grey))));
+      return ListView(padding:const EdgeInsets.all(14),children:cards);
+    },
+  ));
+}
+
 class AiCashFlowAssistantScreen extends StatelessWidget {
   final bool hindi;
   const AiCashFlowAssistantScreen({super.key,required this.hindi});
@@ -5067,6 +5122,12 @@ void _showMore(bool hi) {
       (hi ? 'AI कैश फ्लो सहायक' : 'AI Cash Flow Assistant', hi ? 'बिक्री, खर्च, खरीद और बकाया का सार' : 'Review sales, expenses, purchases and dues', Icons.account_balance_wallet_outlined, const Color(0xFF16865A)),
       (hi ? 'AI ग्राहक पेमेंट फॉलोअप' : 'AI Customer Payment Follow-up', hi ? 'पुराने बकाया की प्राथमिकता सूची' : 'Prioritize older outstanding invoices', Icons.person_search_outlined, const Color(0xFFD97706)),
       (hi ? 'AI बिक्री पैटर्न' : 'AI Sales Pattern', hi ? 'सप्ताह के दिन अनुसार बिक्री रिकॉर्ड' : 'Group recorded sales by weekday', Icons.insights_outlined, const Color(0xFF2563A6)),
+      (hi ? 'AI इनवॉइस उम्र विश्लेषण' : 'AI Invoice Age Analysis', hi ? 'बकाया इनवॉइस की उम्र देखें' : 'Group unpaid invoices by age', Icons.schedule_outlined, const Color(0xFFD97706)),
+      (hi ? 'AI खरीद ट्रेंड' : 'AI Purchase Trend', hi ? 'सप्लायर के अनुसार खरीद' : 'Purchases grouped by supplier', Icons.shopping_bag_outlined, const Color(0xFF2563A6)),
+      (hi ? 'AI खर्च कैटेगरी विश्लेषण' : 'AI Expense Category Mix', hi ? 'कैटेगरी के अनुसार खर्च हिस्सा' : 'Expense share by category', Icons.pie_chart_outline, const Color(0xFF7C3AED)),
+      (hi ? 'AI धीमी गति वाला स्टॉक' : 'AI Slow-Moving Stock', hi ? 'लंबे समय से न हिले स्टॉक की जाँच' : 'Review stock with no recent movement', Icons.hourglass_empty, const Color(0xFFD97706)),
+      (hi ? 'AI मासिक बिक्री ट्रेंड' : 'AI Monthly Sales Trend', hi ? 'महीने के अनुसार दर्ज बिक्री' : 'Recorded sales grouped by month', Icons.bar_chart, const Color(0xFF16865A)),
+      (hi ? 'AI प्रमुख बिक्री रिकॉर्ड' : 'AI Top Sales Entries', hi ? 'अधिक बिक्री वाले रिकॉर्ड' : 'Rank sales entries by amount', Icons.leaderboard_outlined, const Color(0xFF0F8294)),
       (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting', hi ? 'Debit-Credit जर्नल और ट्रायल बैलेंस' : 'Balanced debit-credit journal and trial balance', Icons.account_balance_outlined, const Color(0xFF2563A6)),
        (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog', hi ? 'उत्पाद सूची कॉपी करके शेयर करें' : 'Copy and share your product list', Icons.storefront_outlined, const Color(0xFF2563A6)),
        (hi ? 'ग्राहक लॉयल्टी इनसाइट्स' : 'Customer Loyalty Insights', hi ? 'बार-बार खरीदने वाले ग्राहक पहचानें' : 'Identify repeat and high-value customers', Icons.loyalty_outlined, const Color(0xFF16865A)),
@@ -5235,6 +5296,18 @@ void _showMore(bool hi) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiCustomerPaymentRiskScreen(hindi: hi)));
                           } else if (name == (hi ? 'AI बिक्री पैटर्न' : 'AI Sales Pattern')) {
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiSalesPatternScreen(hindi: hi)));
+                          } else if (name == (hi ? 'AI इनवॉइस उम्र विश्लेषण' : 'AI Invoice Age Analysis')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiOperationsInsightsScreen(hindi: hi, kind: 'invoiceAge')));
+                          } else if (name == (hi ? 'AI खरीद ट्रेंड' : 'AI Purchase Trend')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiOperationsInsightsScreen(hindi: hi, kind: 'purchaseSupplier')));
+                          } else if (name == (hi ? 'AI खर्च कैटेगरी विश्लेषण' : 'AI Expense Category Mix')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiOperationsInsightsScreen(hindi: hi, kind: 'expenseMix')));
+                          } else if (name == (hi ? 'AI धीमी गति वाला स्टॉक' : 'AI Slow-Moving Stock')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiOperationsInsightsScreen(hindi: hi, kind: 'stockMovement')));
+                          } else if (name == (hi ? 'AI मासिक बिक्री ट्रेंड' : 'AI Monthly Sales Trend')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiOperationsInsightsScreen(hindi: hi, kind: 'monthlySales')));
+                          } else if (name == (hi ? 'AI प्रमुख बिक्री रिकॉर्ड' : 'AI Top Sales Entries')) {
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiOperationsInsightsScreen(hindi: hi, kind: 'topSaleItems')));
                           } else if (name == (hi ? 'डबल-एंट्री अकाउंटिंग' : 'Double-Entry Accounting')) {
                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountingJournalScreen(hindi: hi)));
                            } else if (name == (hi ? 'डिजिटल प्रोडक्ट कैटलॉग' : 'Digital Product Catalog')) {
